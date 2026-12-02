@@ -5,6 +5,22 @@
 
 namespace lightlab {
 void processSceneDialogs(App& app, void* owner) {
+    if (app.notebookExportRequested) {
+        app.notebookExportRequested = false;
+        wchar_t file[32768] = L"Light Lab experiment report.html";
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = static_cast<HWND>(owner);
+        dialog.lpstrFile = file;
+        dialog.nMaxFile = 32768;
+        dialog.lpstrFilter = L"Experiment report (*.html)\0*.html\0All files\0*.*\0";
+        dialog.lpstrDefExt = L"html";
+        dialog.lpstrTitle = L"Export experiment class report";
+        dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT;
+        if (GetSaveFileNameW(&dialog))
+            app.exportNotebook(std::filesystem::path(file).u8string());
+        return;
+    }
     if (!app.library)
         return;
     bool open = app.openRequested;

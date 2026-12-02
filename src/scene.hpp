@@ -64,6 +64,14 @@ struct Emitter {
     bool sweep = false;
     float width = 80; // Full laser-wall aperture in world units.
     std::uint64_t id = 0;
+    float wavelength = 0; // Zero uses the color preset; otherwise a single 400 to 700 nm band.
+};
+
+enum class MeasureKind { Ruler, Protractor };
+
+struct Measurement {
+    MeasureKind kind = MeasureKind::Ruler;
+    Vector2 a{}, b{}, c{};
 };
 
 struct Scene {
@@ -74,6 +82,7 @@ struct Scene {
     bool grid = true;
     bool normals = false;
     bool partialReflections = true;
+    std::vector<Measurement> measurements;
 };
 
 Emitter fitEmitter(Emitter light);

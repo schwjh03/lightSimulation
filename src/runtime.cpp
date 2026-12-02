@@ -1,8 +1,10 @@
 #include "app.hpp"
 #include "detector_windows.hpp"
+#include "education_windows.hpp"
 #include "scene_dialogs.hpp"
 #include "../tests/ui_checks.hpp"
 #include "../tests/detector_window_checks.hpp"
+#include "../tests/education_checks.hpp"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -16,9 +18,19 @@ int runWindow(int argc, char** argv) {
     int colorOverride = -1;
     int inspect = 0;
     float backgroundStart = 0;
+    int studyPreview = -1;
+    bool notebookPreview = false;
     for (int i = 1; i < argc; ++i) {
         std::string argument = argv[i];
-        if (argument == "--test-session") {
+        if (argument == "--study") {
+            studyPreview = 0;
+        } else if (argument == "--study-tools") {
+            studyPreview = 1;
+        } else if (argument == "--study-source") {
+            studyPreview = 2;
+        } else if (argument == "--notebook") {
+            notebookPreview = true;
+        } else if (argument == "--test-session") {
             testing = true;
         } else if (argument == "--smoke-test") {
             testing = true;
@@ -158,13 +170,35 @@ int runWindow(int argc, char** argv) {
         }
         app.ui.load();
         DetectorWindows detectorWindows(GetWindowHandle(), hidden);
+        EducationWindows educationWindows(GetWindowHandle(), hidden);
         if (inspect)
             app.requestSelectionWindow();
+        if (studyPreview >= 0) {
+            app.studyOpen = true;
+            app.studyTab = studyPreview;
+            app.focalMarkers = studyPreview == 1;
+            app.ensureSurfaceIds();
+            app.rays = traceScene(app.scene);
+            for (int i = 0; i < static_cast<int>(app.rays.size()); ++i)
+                if (app.rays[i].event == RayEvent::Refract) {
+                    app.selectRay(i);
+                    break;
+                }
+        }
+        app.notebookOpen = notebookPreview;
         UiChecks checks(app, smoke);
         int frame = 0;
         std::string previousTitle;
         while (!WindowShouldClose()) {
-            float scale = std::min(GetScreenWidth() / 1280.f, GetScreenHeight() / 800.f);
+            float scale = std::max(.01f, std::min(GetScreenWidth() / 1280.f, GetScreenHeight() / 800.f));
+            int textureWidth = std::max(1, static_cast<int>(std::round(1280 * scale)));
+            int textureHeight = std::max(1, static_cast<int>(std::round(800 * scale)));
+            if (canvasTexture.texture.width != textureWidth || canvasTexture.texture.height != textureHeight) {
+                UnloadRenderTexture(canvasTexture);
+                canvasTexture = LoadRenderTexture(textureWidth, textureHeight);
+                SetTextureFilter(canvasTexture.texture, TEXTURE_FILTER_BILINEAR);
+            }
+            app.ui.pixelScale = scale;
             Vector2 offset = {(GetScreenWidth() - 1280 * scale) / 2, (GetScreenHeight() - 800 * scale) / 2};
             Vector2 pointer = GetMousePosition();
             app.ui.pointer = {{(pointer.x - offset.x) / scale, (pointer.y - offset.y) / scale},
@@ -172,17 +206,22 @@ int runWindow(int argc, char** argv) {
                               IsMouseButtonDown(MOUSE_BUTTON_LEFT),
                               IsMouseButtonReleased(MOUSE_BUTTON_LEFT)};
             checks.beforeFrame();
+            app.ui.scrollDelta = GetMouseWheelMove();
             app.update(std::min(GetFrameTime(), .05f));
             BeginTextureMode(canvasTexture);
             app.render();
             EndTextureMode();
+            if (app.captureNotebookRequested)
+                app.captureObservation(canvasTexture);
             BeginDrawing();
             ClearBackground({22, 24, 27, 255});
-            DrawTexturePro(canvasTexture.texture, {0, 0, 1280, -800}, {offset.x, offset.y, 1280 * scale, 800 * scale},
-                           {0, 0}, 0, WHITE);
+            DrawTexturePro(canvasTexture.texture,
+                           {0, 0, static_cast<float>(textureWidth), -static_cast<float>(textureHeight)},
+                           {offset.x, offset.y, 1280 * scale, 800 * scale}, {0, 0}, 0, WHITE);
             EndDrawing();
             if (!hidden)
-                processSceneDialogs(app, GetWindowHandle());
+                processSceneDialogs(app, app.notebookExportRequested ? educationWindows.dialogOwner(GetWindowHandle())
+                                                                     : GetWindowHandle());
             if (app.library) {
                 auto title =
                     "Light Lab 2D - " + app.library->title(app.scene) + (app.library->modified(app.scene) ? " *" : "");
@@ -192,12 +231,15 @@ int runWindow(int argc, char** argv) {
                 }
             }
             detectorWindows.update(app);
+            educationWindows.update(app);
             checks.afterFrame();
             ++frame;
             if (checks.done()) {
                 result = checks.result();
                 if (result == 0)
                     result = runDetectorWindowChecks(app, detectorWindows, GetWindowHandle());
+                if (result == 0)
+                    result = runEducationChecks(app, canvasTexture);
                 break;
             }
             if (!capture.empty() && frame >= 4) {
@@ -208,6 +250,7 @@ int runWindow(int argc, char** argv) {
         }
         app.saveSession();
         detectorWindows.closeAll();
+        educationWindows.closeAll();
         app.ui.unload();
     }
     UnloadRenderTexture(canvasTexture);

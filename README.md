@@ -18,6 +18,8 @@ The **Scene** group in the left panel contains **Room**, **Relay**, **Blank**,
 **Prism demo**, and **Splitter lab** together. Prism demo includes a spectrum
 detector; Splitter lab includes a 50/50 splitter and two detectors.
 Current work is preserved before switching scenes, and Undo can restore it.
+The main window uses larger labels and high-contrast measurement badges.
+Text is rendered at the current window resolution to stay sharp when resized.
 
 ## Saving and reopening scenes
 
@@ -130,9 +132,10 @@ Named scenes default to `%LOCALAPPDATA%\LightLab2D\scenes`, not the program fold
 You can also choose another folder in the file dialog. Recovery/session information
 lives in `%LOCALAPPDATA%\LightLab2D`.
 The scene supports 16 lasers, 64 segments (mirrors, walls, splitters, or detectors),
-16 glass objects (prisms and lenses), and up to 240 initial ray directions / 12 reflections per laser. Version 8
+16 glass objects (prisms and lenses), and up to 240 initial ray directions / 12 reflections per laser. Version 9
 saves preserve laser-wall width and mode, independent lens thickness, custom refractive indices, lens shapes and flipped orientations along with all laser settings.
-Existing versions 1 through 7 still load; versions 1 through 3 retain their original single laser. Tests and screenshot sessions do not
+Version 9 also preserves custom source wavelengths and up to 32 ruler/protractor measurements.
+Existing versions 1 through 8 still load; versions 1 through 3 retain their original single laser. Tests and screenshot sessions do not
 change your saved scene.
 
 ## Build and Test
@@ -244,6 +247,61 @@ and `--inspect-splitter` open the corresponding object inspector for previews.
 Inspector captures also write a `.object.bmp` companion image for the separate window.
 `--background-time 10` starts the moving dots ten seconds into their animation.
 
+## Study tools and experiments
+
+- **Duplicate / Ctrl+D:** copy the selected source, lens, prism, mirror, wall,
+  splitter, detector, or measurement. The copy keeps its settings and receives
+  its own identity. Drag it to position it. Scene capacity limits still apply.
+- **Redo / Ctrl+Y / Ctrl+Shift+Z:** redo an undone edit, including scene changes.
+  A new edit clears the redo branch. Undo and Redo restore the correct named
+  scene destination as well as the scene itself.
+- **Study** opens three tabs in its own resizable desktop window. Move its
+  title bar anywhere on your desktop, including another monitor. The canvas
+  stays usable while the window is open. **Dock** returns it to the main app;
+  **Pop out** makes it a separate window again. Docked Study panels can also
+  be moved by dragging their heading.
+  **Source** selects an individual laser's wavelength from 400 to 700 nm,
+  including 1 nm adjustment buttons. Its color and refraction use that actual
+  wavelength. Color swatches restore the original single or mixed spectrum.
+  The separate laser inspector also has a wavelength control.
+- In **Ray**, choose **Pick a ray** and click a visible beam. Its endpoint is
+  the selected interaction. The panel displays the actual indices, angles,
+  power split, and calculation from the traced path. **Back** follows the
+  parent, **Next** follows the main or transmitted child, **Branch** follows
+  the reflected child when present, and **Start** returns to the source.
+  Numbered highlights show the route to the current interaction. Total internal
+  reflection, absorption, detector hits, and bench exits have explanations too.
+  Scroll over the physics explanation to read the full calculation. Floating
+  panels render text at the window's actual resolution for sharper resizing.
+- In **Measure**, drag to draw a ruler. A protractor needs three clicks:
+  vertex, first arm, second arm. Return to **Select** to move a measurement or
+  drag its endpoints. Duplicate, Delete, Undo, Redo, Save and Open all work with
+  measurements. Rulers use cm and protractors show the smaller 0–180 degree angle.
+- **Focal-point markers** show the front and back focal points for isolated
+  lenses in air. They use the thick-lens model, actual orientation, and the
+  selected single source wavelength, or 589 nm for a mixed source. Diverging
+  lenses have virtual focal points. These are paraxial predictions; wide beams
+  can miss them because of spherical aberration. Off-bench markers are clipped.
+- **Notebook** records an experiment title, hypothesis, notes and conclusion.
+  It also opens in a separate resizable window, with **Dock** / **Pop out**.
+  Both windows remember their desktop position when reopened during a session.
+  **Capture observation** attaches a clean screenshot, a restorable scene,
+  exact settings, ruler/protractor values, focal data when enabled, the selected
+  ray explanation, and detector spectrum CSV. Later scene changes do not alter
+  captured data. **Update captured notes** edits only the text of the selected
+  observation. Up to 40 observations are retained.
+- Drafts and observations are stored beside the scene library in
+  `experiments.labbook` and restored on the next launch. Text fields support
+  Tab, arrow keys, Home/End, selection with Ctrl+A, and clipboard shortcuts.
+  **Export class report** writes a self-contained HTML document with embedded
+  screenshots and download links for each captured scene and detector CSV.
+  Open it in a browser and use Print to save a PDF for a class report.
+
+`--study`, `--study-tools`, `--study-source`, and `--notebook` open the
+corresponding panels at startup. They can be combined with an isolated demo and
+`--capture` for reproducible previews. Education checks run with `make test` and
+write `build/education-checks.txt`, alongside the existing test reports.
+
 ## Source Map
 
 | File | Responsibility |
@@ -258,6 +316,9 @@ Inspector captures also write a `.object.bmp` companion image for the separate w
 | `src/app.cpp` | Handles dragging, drawing, keyboard input, undo, and saving. |
 | `src/ui.hpp` / `src/ui.cpp` | Small reusable buttons, sliders, checkboxes, fonts, and tooltips. |
 | `src/renderer.cpp` | Draws the toolbar, inspector, optical canvas, and status bar. |
+| `src/study.cpp` | Study controls, ray walkthrough, measurements, duplication, redo, and notebook editing. |
+| `src/education.hpp` / `src/education.cpp` | Focal predictions, interaction explanations, notebook storage and report export. |
+| `src/education_windows.cpp` | Independent desktop Study and Notebook windows with shared live controls. |
 | `src/detector_windows.cpp` | Independent native inspectors for every object type, editable controls, and detector spectra. |
 | `src/scene_library.cpp` | Named scene files, protected scene switching, recovery migration, and save contexts. |
 | `src/scene_dialogs.cpp` | Native Open / Save As file dialogs. |
@@ -266,6 +327,7 @@ Inspector captures also write a `.object.bmp` companion image for the separate w
 | `tests/ui_checks.hpp` / `tests/ui_checks.cpp` | Scripted interaction checks through the UI. |
 | `tests/detector_window_checks.cpp` | Tests actual desktop detector windows and their lifecycle. |
 | `tests/scene_library_tests.cpp` | Tests named saves, reopening, migration, recovery protection, and scene switching. |
+| `tests/education_checks.cpp` | Tests educational physics, history, reports, measurements, and floating panels. |
 | `build.ps1` | Compiles and links the program; optionally runs the tests. |
 | `Makefile` | Builds and launches by default; also provides build and test targets. |
 | `make.ps1` | Finds GNU Make on PATH or in the standard MSYS2 installation. |

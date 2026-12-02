@@ -13,9 +13,10 @@ inline bool isAngleControl(int action) {
 }
 
 inline constexpr Color paper = {18, 26, 39, 255};
-inline constexpr Color ink = {228, 236, 247, 255};
-inline constexpr Color muted = {140, 157, 181, 255};
-inline constexpr Color border = {43, 58, 78, 255};
+inline constexpr Color ink = {239, 245, 253, 255};
+inline constexpr Color muted = {177, 193, 214, 255};
+inline constexpr Color border = {57, 76, 101, 255};
+inline constexpr Color panelCard = {25, 38, 57, 255};
 inline constexpr Color teal = {25, 144, 162, 255};
 inline constexpr Color mirrorColor = {131, 218, 244, 255};
 inline constexpr Color wallColor = {239, 137, 118, 255};
@@ -41,12 +42,20 @@ public:
     Pointer pointer;
     bool pointerHand = false;
     std::string tooltip;
+    float pixelScale = 1, scrollDelta = 0;
+    Vector2 pixelOffset{};
+    Rectangle tooltipBounds{0, 0, 1280, 776};
     void load();
     void unload();
     void begin();
-    void finish();
+    void finish(bool updateCursor = true);
     void text(const std::string& label, float x, float y, float size, Color color = ink, bool heavy = false);
     void center(const std::string& label, float x, float y, float size, Color color = ink, bool heavy = false);
+    std::string elide(std::string label, float width, float size, bool heavy = false) const;
+    void tag(const std::string& label, float centerX, float y, float size, Color color);
+    float wrapped(const std::string& text, float x, float y, float width, float size, Color color = ink);
+    void beginClip(Rectangle rect);
+    void scrollText(const std::string& text, Rectangle rect, float size, float& scroll);
     bool button(Rectangle rect, const std::string& label, bool selected = false, bool enabled = true);
     bool toggle(Rectangle rect, const std::string& label, bool value);
     bool slider(const std::string& id, Rectangle rect, float& value, float minimum, float maximum, bool enabled = true);

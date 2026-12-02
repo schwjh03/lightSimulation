@@ -29,6 +29,25 @@ std::vector<SpectralBand> sourceSpectrum(int colorIndex) {
     }
 }
 
+std::vector<SpectralBand> sourceSpectrum(const Emitter& emitter) {
+    return emitter.wavelength > 0 ? std::vector<SpectralBand>{{emitter.wavelength, 1}}
+                                  : sourceSpectrum(emitter.colorIndex);
+}
+
+Color emitterColor(const Emitter& emitter) {
+    static const Color colors[] = {{255, 215, 50, 255},  {255, 48, 69, 255},   {63, 255, 121, 255}, {37, 233, 255, 255},
+                                   {200, 102, 255, 255}, {246, 250, 255, 255}, {60, 125, 255, 255}};
+    return emitter.wavelength > 0 ? wavelengthColor(emitter.wavelength) : colors[std::clamp(emitter.colorIndex, 0, 6)];
+}
+
+std::string emitterSpectrumLabel(const Emitter& emitter) {
+    if (emitter.wavelength > 0)
+        return std::to_string(static_cast<int>(std::round(emitter.wavelength))) + " nm / single wavelength";
+    static const char* names[] = {"Yellow / 589 nm",       "Red / 650 nm",     "Green / 532 nm", "Cyan / blue + green",
+                                  "Purple / violet + red", "White / 15 bands", "Blue / 460 nm"};
+    return names[std::clamp(emitter.colorIndex, 0, 6)];
+}
+
 Color wavelengthColor(float wavelength) {
     float r = 0, g = 0, b = 0;
     if (wavelength < 440) {
@@ -136,6 +155,7 @@ std::vector<RaySegment> traceRay(Vector2 origin, Vector2 direction, const std::v
         float energy;
         int reflections, steps, medium;
         bool dispersed;
+        int parent = -1;
     };
 
     const int initialMedium = mediumAt(origin);
@@ -203,44 +223,67 @@ std::vector<RaySegment> traceRay(Vector2 origin, Vector2 direction, const std::v
                                wavelength,
                                wavelengthColor(wavelength)};
             segment.hitSurface = hitSurface;
+            segment.parent = state.parent;
+            segment.fromIndex = segment.toIndex = indexFor(state.medium);
+            segment.event = hitGlass                         ? RayEvent::Refract
+                            : hitSurface < 0                 ? RayEvent::Escape
+                            : material == Material::Detector ? RayEvent::Detector
+                            : material == Material::Absorber ? RayEvent::Absorb
+                            : material == Material::Splitter ? RayEvent::Splitter
+                                                             : RayEvent::Mirror;
             path.push_back(segment);
             if (!hitGlass && (material == Material::Absorber || material == Material::Detector))
                 break;
+            const int interaction = static_cast<int>(path.size()) - 1;
+            auto& info = path.back();
             auto spawnReflection = [&](float fraction) {
                 if (state.reflections >= maxBounces || state.energy * fraction < minimumEnergy)
                     return;
                 auto reflected = Vector2Normalize(Vector2Reflect(state.direction, normal));
                 pending.push_back({Vector2Add(closest, Vector2Scale(reflected, .02f)), reflected,
                                    state.energy * fraction, state.reflections + 1, state.steps, state.medium,
-                                   state.dispersed});
+                                   state.dispersed, interaction});
             };
             Vector2 outgoing = state.direction;
             if (hitGlass) {
                 int nextMedium = mediumAt(Vector2Add(closest, Vector2Scale(state.direction, .03f)));
                 const float n1 = indexFor(state.medium), n2 = indexFor(nextMedium);
+                info.fromIndex = n1;
+                info.toIndex = n2;
                 if (refractDirection(state.direction, normal, n1, n2, outgoing)) {
                     float reflectance = partialReflections ? fresnelReflectance(state.direction, normal, n1, n2) : 0;
+                    info.reflectance = reflectance;
                     spawnReflection(reflectance);
                     state.energy *= 1 - reflectance;
                     if (std::abs(n1 - n2) > .00001f)
                         state.dispersed = true;
                     state.medium = nextMedium;
                 } else {
-                    if (state.reflections++ >= maxBounces)
+                    info.event = RayEvent::TotalInternalReflection;
+                    info.reflectance = 1;
+                    if (state.reflections++ >= maxBounces) {
+                        info.limited = true;
                         break;
+                    }
                     outgoing = Vector2Reflect(state.direction, normal);
                 }
             } else if (material == Material::Splitter) {
                 const float reflectance = std::clamp(surfaces[hitSurface].reflectivity, 0.f, 1.f);
+                info.reflectance = reflectance;
                 spawnReflection(reflectance);
                 state.energy *= 1 - reflectance;
             } else {
-                if (state.reflections++ >= maxBounces)
+                info.reflectance = .82f;
+                if (state.reflections++ >= maxBounces) {
+                    info.limited = true;
                     break;
+                }
                 outgoing = Vector2Reflect(state.direction, normal);
                 state.energy *= .82f;
             }
-            state.direction = Vector2Normalize(outgoing);
+            info.outgoing = Vector2Normalize(outgoing);
+            state.parent = interaction;
+            state.direction = info.outgoing;
             state.origin = Vector2Add(closest, Vector2Scale(state.direction, .02f));
         }
     }
@@ -249,13 +292,11 @@ std::vector<RaySegment> traceRay(Vector2 origin, Vector2 direction, const std::v
 
 std::vector<RaySegment> traceScene(const Scene& scene) {
     std::vector<RaySegment> rays;
-    const Color sourceColors[] = {{255, 215, 50, 255},  {255, 48, 69, 255},   {63, 255, 121, 255}, {37, 233, 255, 255},
-                                  {200, 102, 255, 255}, {246, 250, 255, 255}, {60, 125, 255, 255}};
     for (size_t source = 0; source < scene.lasers.size() && rays.size() < 120000; ++source) {
         const auto& light = scene.lasers[source];
         const bool narrow = light.mode == EmitterMode::Beam && light.spread < .001f;
         const int rayCount = narrow ? 1 : std::clamp(light.rayCount, 1, 240);
-        const auto spectrum = sourceSpectrum(light.colorIndex);
+        const auto spectrum = sourceSpectrum(light);
         for (int index = 0; index < rayCount && rays.size() < 120000; ++index) {
             float fraction = rayCount == 1 ? .5f : index / static_cast<float>(rayCount - 1);
             float angle = (light.angle + (light.mode == EmitterMode::Point  ? index * 360.f / rayCount
@@ -266,12 +307,17 @@ std::vector<RaySegment> traceScene(const Scene& scene) {
             for (size_t band = 0; band < spectrum.size() && rays.size() < 120000; ++band) {
                 auto path = traceRay(origin, {std::cos(angle), std::sin(angle)}, scene.surfaces, light.bounces,
                                      scene.prisms, spectrum[band].wavelength, scene.partialReflections);
+                const int offset = static_cast<int>(rays.size());
+                int pathIndex = 0;
                 for (auto segment : path) {
+                    segment.parent = segment.parent < 0 ? -1 : offset + segment.parent;
+                    segment.rayIndex = index;
+                    segment.pathIndex = pathIndex++;
                     segment.source = source;
                     segment.power = segment.energy * spectrum[band].weight / rayCount / scene.lasers.size();
                     if (!segment.dispersed) {
                         segment.visible = band == 0;
-                        segment.color = sourceColors[std::clamp(light.colorIndex, 0, 6)];
+                        segment.color = emitterColor(light);
                     } else
                         segment.energy *= spectrum[band].weight;
                     rays.push_back(segment);

@@ -100,7 +100,7 @@ void drawHardware(const Surface& surface, bool selected) {
 
 void drawEmitter(const Emitter& light, bool selected) {
     const Vector2 source = screen(light.position);
-    const Color color = lightColors[light.colorIndex];
+    const Color color = emitterColor(light);
     const Vector2 direction{std::cos(light.angle * DEG2RAD), std::sin(light.angle * DEG2RAD)};
     const Vector2 normal{-direction.y, direction.x};
     auto along = [&](float distance, float side = 0.f) {
@@ -168,7 +168,7 @@ void App::drawToolbar() {
     DrawLineEx({39, 32}, {64, 32}, 2, teal);
     DrawLineEx({39, 35}, {60, 46}, 2, teal);
     ui.text("LIGHT LAB", 78, 12, 28, ink, true);
-    ui.text("2D OPTICS", 79, 46, 12, muted, true);
+    ui.text("2D OPTICS", 79, 45, 16, muted, true);
 
     for (int i = 0; i < 6; ++i) {
         Rectangle rect = {280 + i * 86.f, 20, 80, 34};
@@ -213,7 +213,7 @@ void App::drawToolbar() {
 void App::drawInspector() {
     DrawRectangle(0, 72, 280, 704, paper);
     DrawLine(279, 72, 279, 776, border);
-    ui.text("SCENE", 22, 95, 13, muted, true);
+    ui.text("Scene", 22, 91, 19, ink, true);
     for (int i = 0; i < 3; ++i) {
         if (ui.button({22 + i * 80.f, 119, 76, 30}, std::array<const char*, 3>{"Room", "Relay", "Blank"}[i],
                       (!library || library->currentPath().empty()) && static_cast<int>(scene.preset) == i)) {
@@ -228,7 +228,7 @@ void App::drawInspector() {
         choosePreset(Preset::SplitterLab);
     ui.hint({22, 157, 116, 30}, "White light, prism and detector. Current work is saved before switching.");
     ui.hint({144, 157, 114, 30}, "A 50/50 splitter with two detectors. Current work is saved before switching.");
-    if (ui.button({22, 195, 236, 30}, "Lense testing",
+    if (ui.button({22, 195, 236, 30}, "Lens testing",
                   scene.preset == Preset::LensTesting && (!library || library->currentPath().empty())))
         choosePreset(Preset::LensTesting);
     ui.hint({22, 195, 236, 30}, "All six lens variants and one laser. Current work is saved before switching.");
@@ -241,10 +241,10 @@ void App::drawInspector() {
         drag = Drag::None;
     }
     ui.hint({140, 233, 118, 38}, "Place a wall of parallel beams. Double-click to set width in cm and beam count.");
-    ui.text("Click the canvas to place a laser.", 22, 285, 15, ink);
-    ui.text("Drag while placing to set its direction.", 22, 307, 13, muted);
-    ui.text("LASERS", 22, 334, 12, muted, true);
-    ui.text(std::to_string(scene.lasers.size()) + " / 16", 207, 334, 13, teal, true);
+    ui.text("Click to place a laser.", 22, 282, 20, ink);
+    ui.text("Drag to aim while placing.", 22, 308, 18, muted);
+    ui.text("Lasers", 22, 331, 19, ink, true);
+    ui.text(std::to_string(scene.lasers.size()) + " / 16", 200, 331, 18, detectorColor, true);
     const Rectangle list{22, 357, 236, 198};
     if (ui.hovered(list))
         laserListOffset -= static_cast<int>(std::round(GetMouseWheelMove()));
@@ -254,31 +254,45 @@ void App::drawInspector() {
         const auto& light = scene.lasers[index];
         Rectangle rect{22, 357 + row * 40.f, 236, 34};
         if (ui.button(rect, "", selected == -2 && selectedLaser == index)) {
+            selectedMeasurement = -1;
             selected = -2;
             selectedLaser = index;
             selectedPrism = -1;
             tool = Tool::Select;
             requestSelectionWindow();
         }
-        DrawRectangle(static_cast<int>(rect.x + 7), static_cast<int>(rect.y + 8), 4, 18, lightColors[light.colorIndex]);
+        DrawRectangle(static_cast<int>(rect.x + 7), static_cast<int>(rect.y + 8), 4, 18, emitterColor(light));
         ui.text(std::string(light.mode == EmitterMode::Wall ? "Wall " : "Laser ") + std::to_string(index + 1),
-                rect.x + 21, rect.y + 7, 16, ink, true);
-        std::string color = colorNames[light.colorIndex];
+                rect.x + 21, rect.y + 5, 20, ink, true);
+        std::string color = emitterSpectrumLabel(light);
         color = color.substr(0, color.find('/'));
-        ui.text(color, rect.x + 115, rect.y + 8, 14, lightColors[light.colorIndex]);
+        ui.text(ui.elide(color, 112, 18), rect.x + 115, rect.y + 7, 18, ink);
         ui.hint(rect, "Open this laser's own settings window.");
     }
     if (scene.lasers.empty())
-        ui.text("No lasers. Add one above.", 22, 370, 15, muted);
-    ui.text(scene.lasers.size() > 5 ? "Scroll the list to see more lasers." : "Click a laser to edit its own settings.",
-            22, 568, 13, muted);
-    ui.text("VIEW", 22, 607, 12, muted, true);
+        ui.text("Add a laser above.", 22, 370, 20, muted);
+    ui.text(scene.lasers.size() > 5 ? "Scroll to see more lasers." : "Click a laser for its settings.", 22, 567, 18,
+            muted);
+    if (ui.button({22, 600, 112, 28}, "Study", studyOpen)) {
+        studyOpen = !studyOpen;
+        tool = Tool::Select;
+    }
+    if (ui.button({142, 600, 116, 28}, "Notebook")) {
+        notebookOpen = true;
+        notebookField = -1;
+    }
     if (ui.toggle({22, 641, 236, 27}, "Surface normals", scene.normals)) {
         checkpoint();
         scene.normals = !scene.normals;
     }
+    if (ui.button({22, 675, 112, 22}, "Duplicate", false, selected != -1 || selectedMeasurement >= 0))
+        duplicateSelection();
+    if (ui.button({142, 675, 116, 22}, "Redo", false, !future.empty()))
+        redo();
+    ui.hint({22, 675, 112, 22}, "Duplicate selected object (Ctrl+D)");
+    ui.hint({142, 675, 116, 22}, "Redo (Ctrl+Y or Ctrl+Shift+Z)");
     DrawLine(22, 699, 258, 699, border);
-    ui.text("SELECTION", 22, 714, 11, muted, true);
+    ui.text("Selection", 22, 704, 18, muted, true);
     std::string label =
         selected == -2 ? std::string(scene.lasers[selectedLaser].mode == EmitterMode::Wall ? "Laser wall " : "Laser ") +
                              std::to_string(selectedLaser + 1)
@@ -288,17 +302,20 @@ void App::drawInspector() {
     }
     if (selected == -3)
         label = scene.prisms[selectedPrism].lens == LensShape::Prism ? "Glass prism" : "Lens";
-    ui.text(label, 22, 735, 21, ink, true);
+    if (selectedMeasurement >= 0 && selectedMeasurement < static_cast<int>(scene.measurements.size()))
+        label = scene.measurements[selectedMeasurement].kind == MeasureKind::Ruler ? "Ruler" : "Protractor";
+    ui.text(ui.elide(label, 114, 21, true), 22, 735, 21, ink, true);
+    ui.hint({22, 729, 118, 37}, label);
     if (selected != -1) {
         if (ui.button({145, 733, 65, 25}, "Open"))
             requestSelectionWindow();
         ui.hint({145, 733, 65, 25}, "Open the selected object's separate inspector window.");
     }
     Rectangle remove = {219, 720, 39, 39};
-    if (ui.button(remove, "", false, selected != -1)) {
+    if (ui.button(remove, "", false, selected != -1 || selectedMeasurement >= 0)) {
         eraseSelection();
     }
-    Color removeColor = selected != -1 ? wallColor : border;
+    Color removeColor = selected != -1 || selectedMeasurement >= 0 ? wallColor : border;
     DrawRectangleLinesEx({231, 734, 15, 16}, 2, removeColor);
     DrawLineEx({228, 729}, {249, 729}, 2, removeColor);
     DrawLineEx({235, 725}, {242, 725}, 2, removeColor);
@@ -306,8 +323,7 @@ void App::drawInspector() {
 }
 
 void App::drawCanvas() {
-    BeginScissorMode(static_cast<int>(canvas.x), static_cast<int>(canvas.y), static_cast<int>(canvas.width),
-                     static_cast<int>(canvas.height));
+    ui.beginClip(canvas);
     DrawRectangleGradientV(280, 72, 1000, 704, Color{12, 22, 37, 255}, background);
     if (scene.grid) {
         const float time = static_cast<float>(backgroundTime);
@@ -329,7 +345,7 @@ void App::drawCanvas() {
         float effectiveRays =
             light.mode == EmitterMode::Beam && light.spread < .001f ? 1.f : static_cast<float>(light.rayCount);
         densities.push_back(std::min(1.f, std::sqrt(12.f / effectiveRays)));
-        spectralGains.push_back(static_cast<float>(sourceSpectrum(light.colorIndex).size()));
+        spectralGains.push_back(static_cast<float>(sourceSpectrum(light).size()));
     }
     BeginBlendMode(BLEND_ADDITIVE);
     for (const auto& ray : rays) {
@@ -370,13 +386,12 @@ void App::drawCanvas() {
             Vector2 badge = midpoint;
             if (std::abs(surface.end.y - surface.start.y) > std::abs(surface.end.x - surface.start.x))
                 badge.x -= 68;
-            badge.x = std::clamp(badge.x, canvas.x + 56, canvas.x + canvas.width - 56);
-            DrawRectangleRounded({badge.x - 52, badge.y + 14, 104, 25}, .2f, 6, paper);
-            ui.center(TextFormat("D%u / %.1f%%", static_cast<unsigned>(i + 1), power * 100), badge.x, badge.y + 18, 14,
-                      detectorColor, true);
+            badge.x = std::clamp(badge.x, canvas.x + 80, canvas.x + canvas.width - 80);
+            ui.tag(TextFormat("D%u / %.1f%%", static_cast<unsigned>(i + 1), power * 100), badge.x, badge.y + 14, 19,
+                   detectorColor);
         } else if (surface.material == Material::Splitter) {
-            ui.center(TextFormat("%.0f / %.0f", surface.reflectivity * 100, (1 - surface.reflectivity) * 100),
-                      midpoint.x, midpoint.y + 13, 12, splitterColor);
+            ui.tag(TextFormat("%.0f / %.0f", surface.reflectivity * 100, (1 - surface.reflectivity) * 100), midpoint.x,
+                   midpoint.y + 13, 18, splitterColor);
         }
     }
     // Glass edges stay crisp; the transparent fill is drawn underneath the rays.
@@ -398,9 +413,9 @@ void App::drawCanvas() {
             DrawLineEx({center.x - 4, center.y}, {center.x + 4, center.y}, 1, prismColor);
             DrawLineEx({center.x, center.y - 4}, {center.x, center.y + 4}, 1, prismColor);
         }
-        ui.center(scene.prisms[i].lens == LensShape::Prism ? glassName(scene.prisms[i].glass)
-                                                           : lensName(scene.prisms[i].lens),
-                  center.x, center.y + 25, 11, Fade(prismColor, .65f));
+        ui.tag(scene.prisms[i].lens == LensShape::Prism ? glassName(scene.prisms[i].glass)
+                                                        : lensName(scene.prisms[i].lens),
+               center.x, center.y + 25, 18, prismColor);
     }
     if (drag == Drag::Create) {
         const Color color = tool == Tool::Mirror     ? mirrorColor
@@ -442,19 +457,20 @@ void App::drawCanvas() {
         drawEmitter(scene.lasers[i], selected == -2 && selectedLaser == static_cast<int>(i));
     }
 
-    ui.text("OPTICAL BENCH / 100 x 70.4 cm", 306, 90, 12, muted, true);
-    ui.hint({306, 90, 330, 18}, "Geometric optics in air (n=1). Dimensions in cm. No diffraction or interference.");
+    DrawRectangleRounded({296, 82, 560, 64}, .12f, 6, Fade(paper, .96f));
+    ui.text("Optical bench / 100 x 70.4 cm", 310, 88, 19, ink, true);
+    ui.hint({306, 86, 420, 23}, "Geometric optics in air (n=1). Dimensions in cm. No diffraction or interference.");
     if (selected == -2 && selectedLaser >= 0 && selectedLaser < static_cast<int>(scene.lasers.size())) {
         const auto& light = scene.lasers[selectedLaser];
         ui.text(std::string(light.mode == EmitterMode::Wall ? "Laser wall " : "Laser ") +
-                    std::to_string(selectedLaser + 1) + " / " + colorNames[light.colorIndex],
-                306, 112, 16, lightColors[light.colorIndex]);
+                    std::to_string(selectedLaser + 1) + " / " + emitterSpectrumLabel(light),
+                310, 115, 20, ink);
     } else
-        ui.text(std::to_string(scene.lasers.size()) + " lasers / double-click a source for settings", 306, 112, 16,
+        ui.text(std::to_string(scene.lasers.size()) + " lasers / double-click a source for settings", 310, 115, 20,
                 muted);
-    ui.text("MIRROR", 980, 94, 10, mirrorColor, true);
-    ui.text("WALL", 1072, 94, 10, wallColor, true);
-    ui.text("GLASS", 1154, 94, 10, prismColor, true);
+    ui.text("Mirror", 980, 94, 17, mirrorColor, true);
+    ui.text("Wall", 1072, 94, 17, wallColor, true);
+    ui.text("Glass", 1154, 94, 17, prismColor, true);
     DrawRectangleGradientV(280, 721, 1000, 55, Fade(background, 0), Fade(background, .94f));
     const char* hint =
         tool == Tool::LaserWall
@@ -469,7 +485,8 @@ void App::drawCanvas() {
         : selected >= 0 && scene.surfaces[selected].material == Material::Detector
             ? "DETECTOR  /  Live readings open in a separate window. Drag its title bar anywhere."
             : "L Add laser   V Select   M Mirror   B Wall   P Prism   S Splitter   D Detector";
-    ui.text(hint, 306, 747, 14, muted);
+    ui.text(hint, 306, 744, 18, muted);
+    drawStudyOverlay();
     EndScissorMode();
 }
 
@@ -478,22 +495,32 @@ void App::drawStatus() {
     DrawLine(0, 776, 1280, 776, border);
     std::string sceneTitle =
         library ? library->title(scene) + (library->modified(scene) ? " *" : "") : "Spectral optics";
-    if (sceneTitle.size() > 34)
-        sceneTitle = sceneTitle.substr(0, 31) + "...";
-    ui.text(statusTime > 0 ? status : sceneTitle, 22, 780, 13, muted);
-    ui.text(std::to_string(scene.surfaces.size()) + " surfaces / " + std::to_string(scene.prisms.size()) + " glass",
-            301, 780, 13, muted);
-    ui.text(std::to_string(rays.size()) + " ray segments", 520, 780, 13, muted);
+    ui.text(ui.elide(sceneTitle, 245, 17), 22, 779, 17, ink);
+    ui.hint({12, 776, 260, 24}, sceneTitle);
+    if (statusTime > 0) {
+        ui.text(ui.elide(status, 710, 17), 301, 779, 17, ink);
+        ui.hint({291, 776, 725, 24}, status);
+    } else {
+        ui.text(std::to_string(scene.surfaces.size()) + " surfaces / " + std::to_string(scene.prisms.size()) + " glass",
+                301, 779, 17, muted);
+        ui.text(std::to_string(rays.size()) + " ray segments", 560, 779, 17, muted);
+    }
     if (ui.hovered(canvas)) {
         ui.text(TextFormat("x %.1f cm   y %.1f cm", toCentimeters(ui.pointer.position.x - canvas.x),
                            toCentimeters(ui.pointer.position.y - canvas.y)),
-                1070, 780, 13, muted);
+                1030, 779, 17, ink);
     }
 }
 
 void App::render() {
     ensureSurfaceIds();
+    BeginMode2D({{0, 0}, {0, 0}, 0, ui.pixelScale});
     ui.begin();
+    const auto input = ui.pointer;
+    const bool notebookModal = notebookOpen && !notebookDetached;
+    if (notebookModal ||
+        (studyOpen && !studyDetached && CheckCollisionPointRec(ui.pointer.position, studyPanelBounds())))
+        ui.pointer = {};
     ClearBackground(paper);
     drawToolbar();
     ensureSurfaceIds();
@@ -513,6 +540,15 @@ void App::render() {
         if (ui.pointer.pressed && !CheckCollisionPointRec(ui.pointer.position, {796, 20, 240, 262}))
             lensMenuOpen = false;
     }
+    if (!notebookModal)
+        ui.pointer = input;
+    if (studyOpen && !studyDetached)
+        drawStudy();
+    if (notebookModal)
+        ui.pointer = input;
+    if (notebookModal)
+        drawNotebook();
     ui.finish();
+    EndMode2D();
 }
 } // namespace lightlab

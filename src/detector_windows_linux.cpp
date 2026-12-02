@@ -148,8 +148,14 @@ struct Meter {
                     light.bounces = static_cast<int>(std::round(value));
                 if (action == 32)
                     light.sweep = !light.sweep;
-                if (action >= 20 && action <= 26)
+                if (action >= 20 && action <= 26) {
                     light.colorIndex = action - 20;
+                    light.wavelength = 0;
+                }
+                if (action == 40)
+                    light.wavelength = std::round(value);
+                if (action == 41)
+                    light.wavelength = 0;
                 if (action == 30)
                     light.mode = EmitterMode::Beam;
                 if (action == 31)
@@ -251,6 +257,8 @@ struct DetectorWindows::Impl {
             button("Laser wall mode", 38);
             for (int i = 0; i < 7; ++i)
                 button(colorNames[i], 20 + i);
+            control("Single wavelength (nm)", 40, m.emitter.wavelength > 0 ? m.emitter.wavelength : 550, 400, 700);
+            button("Use color preset", 41, m.emitter.wavelength == 0);
         } else if (m.kind == Kind::Prism) {
             if (m.prism.lens == LensShape::Prism)
                 control("Apex", 1, m.prism.apex, 20, 100);
@@ -358,8 +366,8 @@ void DetectorWindows::update(App& app) {
         m.id = id;
         if (!m.sync(app))
             continue;
-        m.window =
-            XCreateSimpleWindow(impl->display, DefaultRootWindow(impl->display), 80, 80, 390, 700, 0, 0, 0x121a27);
+        m.window = XCreateSimpleWindow(impl->display, DefaultRootWindow(impl->display), 80, 80, 390,
+                                       m.kind == Kind::Laser ? 800 : 700, 0, 0, 0x121a27);
         XStoreName(impl->display, m.window, "Light Lab 2D - Inspector");
         XSetWMProtocols(impl->display, m.window, &impl->close, 1);
         XSelectInput(impl->display, m.window, ExposureMask | ButtonPressMask | ButtonReleaseMask | ButtonMotionMask);

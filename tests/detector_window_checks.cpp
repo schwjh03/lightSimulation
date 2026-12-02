@@ -153,6 +153,15 @@ int runDetectorWindowChecks(App& app, DetectorWindows& windows, void* ownerHandl
         check(app.scene.lasers[0].colorIndex == 5, "native source color buttons work");
         app.undo();
         check(app.scene.lasers[0].colorIndex != 5, "native inspector edits participate in Undo");
+        click(laserId, 260, 628);
+        check(app.scene.lasers[0].wavelength >= 600 && app.scene.lasers[0].wavelength <= 700,
+              "native wavelength control changes the physical source spectrum");
+        app.undo();
+        check(app.scene.lasers[0].wavelength == 0, "undo restores source mixture after wavelength edit");
+        app.redo();
+        check(app.scene.lasers[0].wavelength >= 600, "redo restores custom wavelength");
+        click(laserId, 100, 666);
+        check(app.scene.lasers[0].wavelength == 0, "native preset control restores color mixture");
         app.scene.prisms[0] = {{450, 260}, 100, 57, 60, Glass::Flint, prismId};
         refresh();
         check(windows.captureWindow(prismId, "native-prism-controls.bmp") &&

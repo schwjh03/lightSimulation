@@ -166,8 +166,14 @@ struct Meter {
                     light.bounces = static_cast<int>(std::round(value));
                 if (action == 32)
                     light.sweep = !light.sweep;
-                if (action >= 20 && action <= 26)
+                if (action >= 20 && action <= 26) {
                     light.colorIndex = action - 20;
+                    light.wavelength = 0;
+                }
+                if (action == 40)
+                    light.wavelength = std::round(value);
+                if (action == 41)
+                    light.wavelength = 0;
                 if (action == 30)
                     light.mode = EmitterMode::Beam;
                 if (action == 31)
@@ -251,7 +257,7 @@ struct Meter {
         if (kind != Kind::Detector) {
             Color accent = kind == Kind::Prism      ? prismColor
                            : kind == Kind::Splitter ? splitterColor
-                           : kind == Kind::Laser    ? lightColors[emitter.colorIndex]
+                           : kind == Kind::Laser    ? emitterColor(emitter)
                                                     : ink;
             text(L"OBJECT INSPECTOR / " + std::to_wstring(number), 24, 22, 0, rgb(muted));
             text(label(), 24, 45, 2, rgb(accent));
@@ -348,12 +354,16 @@ struct Meter {
                 slider(16, L"Rays", 318, static_cast<float>(emitter.rayCount),
                        emitter.mode == EmitterMode::Wall ? 2 : 1, 240, L"");
                 slider(17, L"Reflections", 390, static_cast<float>(emitter.bounces), 0, 12, L"");
-                std::string colorLabel = std::string("COLOR / ") + colorNames[emitter.colorIndex];
+                std::string colorLabel = std::string("COLOR / ") + emitterSpectrumLabel(emitter);
                 text(std::wstring(colorLabel.begin(), colorLabel.end()), 24, 462, 0, rgb(muted));
                 float step = (w - 48) / 7;
                 for (int i = 0; i < 7; ++i)
-                    button(20 + i, L"", 24 + i * step, 486, step - 4, emitter.colorIndex == i, lightColors[i]);
+                    button(20 + i, L"", 24 + i * step, 486, step - 4,
+                           emitter.wavelength == 0 && emitter.colorIndex == i, lightColors[i]);
                 button(32, emitter.sweep ? L"Sweep: on" : L"Sweep: off", 24, 550, w - 48, emitter.sweep);
+                slider(40, L"Single wavelength", 594, emitter.wavelength > 0 ? emitter.wavelength : 550, 400, 700,
+                       L" nm");
+                button(41, L"Use color preset", 24, 650, w - 48, emitter.wavelength == 0);
             } else {
                 slider(12, L"Length", 120, surfaceLength(surface), 8, maximumSurfaceLength(), L" cm");
                 slider(13, L"Angle", 200,
@@ -469,7 +479,7 @@ LRESULT CALLBACK meterProcedure(HWND window, UINT message, WPARAM wParam, LPARAM
         UINT dpi = GetDpiForWindow(window);
         auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
         limits->ptMinTrackSize = {MulDiv(340, dpi ? dpi : 96, 96), MulDiv(meter->kind == Kind::Detector ? 500
-                                                                          : meter->kind == Kind::Laser  ? 700
+                                                                          : meter->kind == Kind::Laser  ? 820
                                                                           : meter->kind == Kind::Prism  ? 740
                                                                                                         : 560,
                                                                           dpi ? dpi : 96, 96)};
@@ -588,7 +598,7 @@ struct DetectorWindows::Impl {
         UINT dpi = GetDpiForWindow(owner);
         if (!dpi)
             dpi = 96;
-        int width = MulDiv(390, dpi, 96), height = MulDiv(meter->kind == Kind::Laser   ? 700
+        int width = MulDiv(390, dpi, 96), height = MulDiv(meter->kind == Kind::Laser   ? 820
                                                           : meter->kind == Kind::Prism ? 740
                                                                                        : 560,
                                                           dpi, 96);

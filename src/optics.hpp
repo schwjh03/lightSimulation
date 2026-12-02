@@ -3,6 +3,8 @@
 #include "scene.hpp"
 
 namespace lightlab {
+enum class RayEvent { Escape, Absorb, Detector, Mirror, Splitter, Refract, TotalInternalReflection };
+
 struct RaySegment {
     Vector2 start;
     Vector2 end;
@@ -17,6 +19,11 @@ struct RaySegment {
     float power = 0;
     bool visible = true;
     std::size_t source = 0;
+    int parent = -1, rayIndex = 0, pathIndex = 0;
+    RayEvent event = RayEvent::Escape;
+    Vector2 outgoing{};
+    float fromIndex = 1, toIndex = 1, reflectance = 0;
+    bool limited = false;
 };
 
 struct SpectralBand {
@@ -31,6 +38,9 @@ struct DetectorReading {
 };
 
 std::vector<SpectralBand> sourceSpectrum(int colorIndex);
+std::vector<SpectralBand> sourceSpectrum(const Emitter& emitter);
+Color emitterColor(const Emitter& emitter);
+std::string emitterSpectrumLabel(const Emitter& emitter);
 Color wavelengthColor(float wavelength);
 float paraxialFocalLengthCm(const Prism& lens, float wavelength = 589);
 float objectIndex(float wavelength, const Prism& object);

@@ -198,6 +198,54 @@ UiChecks::UiChecks(App& target, bool test) : app(target), enabled(test) {
         {"begin replacement laser", click(500, 500), [] { return true; }},
         {"finish replacement laser", release(500, 500),
          [this] { return app.scene.lasers.size() == 1 && app.selectedLaser == 0; }}};
+    std::vector<Step> studySteps = {
+        {"duplicate from sidebar", click(78, 686), [this] { return app.scene.lasers.size() == 2; }},
+        {"undo duplicate through toolbar", click(1132, 35), [this] { return app.scene.lasers.size() == 1; }},
+        {"redo through sidebar", click(195, 686), [this] { return app.scene.lasers.size() == 2; }},
+        {"open study panel", click(75, 614), [this] { return app.studyOpen; }},
+        {"grab study title bar", click(1000, 170), [] { return true; }},
+        {"move study panel", move(600, 170), [] { return true; }},
+        {"release moved panel", release(600, 170), [] { return true; }},
+        {"use translated study control", click(640, 211), [this] { return app.studyTab == 1; }},
+        {"grab moved title bar", click(600, 170), [] { return true; }},
+        {"return study panel", move(1000, 170), [] { return true; }},
+        {"release returned panel", release(1000, 170), [] { return true; }},
+        {"measurement tab", click(1040, 211), [this] { return app.studyTab == 1; }},
+        {"ruler tool", click(930, 256), [this] { return app.tool == Tool::Ruler; }},
+        {"begin ruler", click(500, 300), [] { return true; }},
+        {"extend ruler", move(700, 400), [] { return true; }},
+        {"finish ruler", release(700, 400),
+         [this] { return app.scene.measurements.size() == 1 && app.selectedMeasurement == 0; }},
+        {"protractor tool", click(1140, 256), [this] { return app.tool == Tool::Protractor; }},
+        {"protractor vertex", click(550, 480), [] { return true; }},
+        {"release vertex", release(550, 480), [] { return true; }},
+        {"protractor first arm", click(650, 480), [] { return true; }},
+        {"release first arm", release(650, 480), [] { return true; }},
+        {"protractor second arm", click(550, 580), [this] { return app.scene.measurements.size() == 2; }},
+        {"release second arm", release(550, 580),
+         [this] {
+             return std::abs(measuredAngle(app.scene.measurements[1].a, app.scene.measurements[1].b,
+                                           app.scene.measurements[1].c) -
+                             90) < .01f;
+         }},
+        {"enable focal markers", click(870, 392), [this] { return app.focalMarkers; }},
+        {"source tab", click(1180, 211), [this] { return app.studyTab == 2; }},
+        {"adjust wavelength", click(1040, 378),
+         [this] {
+             return app.scene.lasers[app.selectedLaser].wavelength > 400 &&
+                    app.scene.lasers[app.selectedLaser].wavelength < 700;
+         }},
+        {"release wavelength", release(1040, 378), [] { return true; }},
+        {"ray study tab", click(910, 211), [this] { return app.studyTab == 0; }},
+        {"pick ray tool", click(940, 256), [this] { return app.tool == Tool::InspectRay; }},
+        {"select emitted beam", click(700, 500), [this] { return app.selectedRay >= 0; }},
+        {"release selected beam", release(700, 500), [] { return true; }},
+        {"open experiment notebook", click(200, 614), [this] { return app.notebookOpen; }},
+        {"capture experiment", click(1050, 300),
+         [this] { return app.notebook.entries.size() == 1 && !app.notebook.entries[0].screenshot.empty(); }},
+        {"close experiment notebook", click(1190, 120), [this] { return !app.notebookOpen; }},
+        {"close study panel", click(1237, 170), [this] { return !app.studyOpen; }}};
+    steps.insert(steps.end(), studySteps.begin(), studySteps.end());
     report.open("ui-checks.txt");
 }
 

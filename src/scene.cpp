@@ -329,11 +329,11 @@ const char* materialName(Material material) {
 std::string sceneData(const Scene& scene) {
     std::ostringstream file;
     file << std::setprecision(std::numeric_limits<float>::max_digits10);
-    file << "LIGHT_LAB_2D 8\n" << scene.lasers.size() << '\n';
+    file << "LIGHT_LAB_2D 9\n" << scene.lasers.size() << '\n';
     for (const Emitter& light : scene.lasers) {
         file << light.position.x << ' ' << light.position.y << ' ' << light.angle << ' ' << light.spread << ' '
              << light.rayCount << ' ' << light.bounces << ' ' << light.colorIndex << ' ' << static_cast<int>(light.mode)
-             << ' ' << light.sweep << ' ' << light.width << '\n';
+             << ' ' << light.sweep << ' ' << light.width << ' ' << light.wavelength << '\n';
     }
     file << static_cast<int>(scene.preset) << ' ' << scene.grid << ' ' << scene.normals << ' ' << scene.surfaces.size()
          << '\n';
@@ -347,7 +347,10 @@ std::string sceneData(const Scene& scene) {
              << prism.apex << ' ' << static_cast<int>(prism.glass) << ' ' << static_cast<int>(prism.lens) << ' '
              << prism.flipped << ' ' << prism.customIndex << ' ' << prism.thickness << '\n';
     }
-    file << scene.partialReflections << '\n';
+    file << scene.partialReflections << '\n' << scene.measurements.size() << '\n';
+    for (const auto& m : scene.measurements)
+        file << static_cast<int>(m.kind) << ' ' << m.a.x << ' ' << m.a.y << ' ' << m.b.x << ' ' << m.b.y << ' ' << m.c.x
+             << ' ' << m.c.y << '\n';
     return file.str();
 }
 
@@ -364,7 +367,7 @@ bool loadScene(Scene& scene, const std::string& path) {
     int version, mode, preset;
     size_t count;
     Scene loaded;
-    if (!(file >> magic >> version) || magic != "LIGHT_LAB_2D" || version < 1 || version > 8)
+    if (!(file >> magic >> version) || magic != "LIGHT_LAB_2D" || version < 1 || version > 9)
         return false;
     auto validPoint = [](Vector2 point) {
         return std::isfinite(point.x) && std::isfinite(point.y) && point.x >= 0 && point.x <= worldWidth &&
@@ -383,6 +386,9 @@ bool loadScene(Scene& scene, const std::string& path) {
             return false;
         if (version >= 8 &&
             (!(file >> light.width) || !std::isfinite(light.width) || light.width < 8 || light.width > 400))
+            return false;
+        if (version >= 9 && (!(file >> light.wavelength) || !std::isfinite(light.wavelength) ||
+                             (light.wavelength != 0 && (light.wavelength < 400 || light.wavelength > 700))))
             return false;
         if (!validPoint(light.position) || !std::isfinite(light.angle) || !std::isfinite(light.spread) ||
             light.angle < -180 || light.angle > 180 || light.spread < 0 || light.spread > 120 || light.rayCount < 1 ||
@@ -465,6 +471,19 @@ bool loadScene(Scene& scene, const std::string& path) {
         return false;
     if (version == 3 && !(file >> legacyMotion))
         return false;
+    if (version >= 9) {
+        if (!(file >> count) || count > 32)
+            return false;
+        for (size_t i = 0; i < count; ++i) {
+            Measurement m;
+            int kind;
+            if (!(file >> kind >> m.a.x >> m.a.y >> m.b.x >> m.b.y >> m.c.x >> m.c.y) || kind < 0 || kind > 1 ||
+                !validPoint(m.a) || !validPoint(m.b) || !validPoint(m.c))
+                return false;
+            m.kind = static_cast<MeasureKind>(kind);
+            loaded.measurements.push_back(m);
+        }
+    }
     scene = loaded;
     return true;
 }

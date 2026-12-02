@@ -41,7 +41,7 @@ RAYLIB_DEP := $(RAYLIB_BUILD)/libraylib.a
 LDLIBS += $(RAYLIB_DEP) -lGL -lm -lpthread -ldl -lrt
 endif
 LDLIBS += -lX11
-SOURCES := $(filter-out src/detector_windows.cpp src/scene_dialogs.cpp,$(wildcard src/*.cpp)) tests/ui_checks.cpp tests/detector_window_checks_linux.cpp
+SOURCES := $(filter-out src/detector_windows.cpp src/scene_dialogs.cpp,$(wildcard src/*.cpp)) tests/ui_checks.cpp tests/detector_window_checks_linux.cpp tests/education_checks.cpp
 HEADERS := $(wildcard src/*.hpp tests/*.hpp vendor/raylib/include/*.h)
 
 build/raylib-$(RAYLIB_VERSION).tar.gz:

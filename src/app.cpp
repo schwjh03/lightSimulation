@@ -7,6 +7,7 @@
 
 namespace lightlab {
 App::App(bool testSession) : testing(testSession) {
+    studyDetached = notebookDetached = !testing;
     if (testing) {
         return;
     }
@@ -26,6 +27,7 @@ App::App(bool testSession) : testing(testSession) {
     if (library->restore(scene)) {
         status = "Scene restored";
     }
+    notebook.load(directory / "experiments.labbook");
     selected = scene.lasers.empty() ? -1 : -2;
     selectedLaser = scene.lasers.empty() ? -1 : 0;
 }
@@ -40,8 +42,10 @@ void App::save() {
 }
 
 void App::saveSession() {
-    if (library)
+    if (library) {
         library->finish(scene);
+        notebook.save(library->scenesDirectory().parent_path() / "experiments.labbook");
+    }
 }
 
 bool App::saveNamed(const std::string& path) {
@@ -79,12 +83,16 @@ bool App::openNamed(const std::string& path) {
     drag = Drag::None;
     ensureSurfaceIds();
     status = "Scene opened";
+    selectedMeasurement = -1;
+    measurementStep = 0;
+    selectRay(-1);
     statusTime = 3;
     return true;
 }
 
 void App::checkpoint() {
     ensureSurfaceIds();
+    future.clear();
     if (history.size() >= 40) {
         history.erase(history.begin());
     }
@@ -100,16 +108,24 @@ void App::undo() {
         statusTime = 4;
         return;
     }
+    future.push_back({scene, library ? library->context() : SceneContext{}});
     scene = history.back().scene;
     if (library)
         library->restoreContext(history.back().context);
     history.pop_back();
+    selectedMeasurement = -1;
     selected = -1;
     selectedPrism = -1;
     drag = Drag::None;
 }
 
 void App::ensureSurfaceIds() {
+    for (const auto& light : scene.lasers)
+        nextSurfaceId = std::max(nextSurfaceId, light.id + 1);
+    for (const auto& prism : scene.prisms)
+        nextSurfaceId = std::max(nextSurfaceId, prism.id + 1);
+    for (const auto& surface : scene.surfaces)
+        nextSurfaceId = std::max(nextSurfaceId, surface.id + 1);
     for (auto& light : scene.lasers)
         if (!light.id)
             light.id = nextSurfaceId++;
@@ -141,6 +157,7 @@ void App::requestDetectorWindow(int surfaceIndex) {
 }
 
 void App::eraseObject(std::uint64_t id) {
+    selectedMeasurement = -1;
     // Inspectors identify their own object, independently of canvas selection.
     for (size_t i = 0; i < scene.lasers.size(); ++i)
         if (scene.lasers[i].id == id) {
@@ -165,6 +182,12 @@ void App::eraseObject(std::uint64_t id) {
 }
 
 void App::eraseSelection() {
+    if (selectedMeasurement >= 0 && selectedMeasurement < static_cast<int>(scene.measurements.size())) {
+        checkpoint();
+        scene.measurements.erase(scene.measurements.begin() + selectedMeasurement);
+        selectedMeasurement = -1;
+        return;
+    }
     if (selected == -2 && selectedLaser >= 0 && selectedLaser < static_cast<int>(scene.lasers.size())) {
         checkpoint();
         scene.lasers.erase(scene.lasers.begin() + selectedLaser);
@@ -198,6 +221,9 @@ void App::choosePreset(Preset preset) {
     }
     checkpoint();
     scene = makeScene(preset);
+    selectedMeasurement = -1;
+    measurementStep = 0;
+    selectRay(-1);
     if (library)
         library->begin(scene);
     selected = scene.lasers.empty() ? -1 : -2;
@@ -290,15 +316,18 @@ void App::handleCanvas() {
                     }
                 }
             }
-            if (drag != Drag::None) {
-                checkpoint();
-            }
+            editCheckpoint = false;
         }
     }
 
     if ((pointer.down || pointer.released) && Vector2Distance(anchor, point) > 5)
         pointerMoved = true;
     if (pointer.down) {
+        if (!editCheckpoint && drag != Drag::None && drag != Drag::Create && drag != Drag::CreatePrism &&
+            drag != Drag::CreateLaser && Vector2Distance(anchor, point) > .01f) {
+            checkpoint();
+            editCheckpoint = true;
+        }
         if (drag == Drag::Source && selectedLaser >= 0 && selectedLaser < static_cast<int>(scene.lasers.size())) {
             scene.lasers[selectedLaser].position = keepInside(Vector2Add(point, sourceGrabOffset));
             scene.lasers[selectedLaser] = fitEmitter(scene.lasers[selectedLaser]);
@@ -434,6 +463,10 @@ void App::handleCanvas() {
 }
 
 void App::update(float deltaTime) {
+    if (notebookOpen && !notebookDetached) {
+        updateNotebookInput();
+        return;
+    }
     if (scene.grid)
         backgroundTime += deltaTime;
     statusTime = std::max(0.f, statusTime - deltaTime);
@@ -442,8 +475,15 @@ void App::update(float deltaTime) {
     }
     bool control = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
     if (control && IsKeyPressed(KEY_Z)) {
-        undo();
+        if (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))
+            redo();
+        else
+            undo();
     }
+    if (control && IsKeyPressed(KEY_Y))
+        redo();
+    if (control && IsKeyPressed(KEY_D))
+        duplicateSelection();
     if (control && IsKeyPressed(KEY_S)) {
         if (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))
             saveAsRequested = true;
@@ -475,7 +515,7 @@ void App::update(float deltaTime) {
         tool = Tool::Splitter;
         drag = Drag::None;
     }
-    if (IsKeyPressed(KEY_D)) {
+    if (IsKeyPressed(KEY_D) && !control) {
         tool = Tool::Detector;
         drag = Drag::None;
     }
@@ -500,8 +540,11 @@ void App::update(float deltaTime) {
         drag = Drag::None;
         tool = Tool::Select;
         lensMenuOpen = false;
+        measurementStep = 0;
+        measurementHandle = -1;
     }
-    handleCanvas();
+    if (!handleStudyInput())
+        handleCanvas();
     for (size_t i = 0; i < scene.lasers.size(); ++i) {
         auto& light = scene.lasers[i];
         bool aiming =

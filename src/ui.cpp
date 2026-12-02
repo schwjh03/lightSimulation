@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include <sstream>
 #include <algorithm>
 #include <cstdlib>
 
@@ -56,8 +57,76 @@ void Ui::center(const std::string& label, float x, float y, float size, Color co
     text(label, x - width / 2, y, size, color, heavy);
 }
 
+float Ui::wrapped(const std::string& value, float x, float y, float width, float size, Color color) {
+    float top = y;
+    std::istringstream paragraphs(value);
+    std::string paragraph;
+    while (std::getline(paragraphs, paragraph)) {
+        std::istringstream words(paragraph);
+        std::string word, line;
+        while (words >> word) {
+            std::string next = line.empty() ? word : line + " " + word;
+            if (!line.empty() && MeasureTextEx(regular, next.c_str(), size, 0).x > width) {
+                text(line, x, y, size, color);
+                y += size + 4;
+                line = word;
+            } else
+                line = next;
+        }
+        text(line, x, y, size, color);
+        y += size + 4;
+    }
+    return y - top;
+}
+
+std::string Ui::elide(std::string label, float width, float size, bool heavy) const {
+    Font font = heavy ? bold : regular;
+    if (MeasureTextEx(font, label.c_str(), size, 0).x <= width)
+        return label;
+    while (!label.empty()) {
+        size_t end = label.size() - 1;
+        while (end && (static_cast<unsigned char>(label[end]) & 0xc0) == 0x80)
+            --end;
+        label.resize(end);
+        if (MeasureTextEx(font, (label + "...").c_str(), size, 0).x <= width)
+            break;
+    }
+    return label + "...";
+}
+
+void Ui::tag(const std::string& label, float centerX, float y, float size, Color color) {
+    float width = MeasureTextEx(bold, label.c_str(), size, 0).x + 18;
+    Rectangle rect{centerX - width / 2, y, width, size + 10};
+    DrawRectangleRounded(rect, .2f, 6, Fade(paper, .97f));
+    DrawRectangleRoundedLinesEx(rect, .2f, 6, 1, Fade(color, .35f));
+    center(label, centerX, y + 4, size, color, true);
+}
+
 bool Ui::hovered(Rectangle rect) const {
     return CheckCollisionPointRec(pointer.position, rect);
+}
+
+void Ui::beginClip(Rectangle rect) {
+    BeginScissorMode(static_cast<int>(rect.x * pixelScale + pixelOffset.x),
+                     static_cast<int>(rect.y * pixelScale + pixelOffset.y), static_cast<int>(rect.width * pixelScale),
+                     static_cast<int>(rect.height * pixelScale));
+}
+
+void Ui::scrollText(const std::string& value, Rectangle rect, float size, float& scroll) {
+    float height = wrapped(value, rect.x, -10000, rect.width - 20, size);
+    if (hovered(rect))
+        scroll -= scrollDelta * (size + 4) * 3;
+    float maximum = std::max(0.f, height - rect.height);
+    scroll = std::clamp(scroll, 0.f, maximum);
+    beginClip(rect);
+    wrapped(value, rect.x, rect.y - scroll, rect.width - 20, size);
+    EndScissorMode();
+    if (maximum > 0) {
+        DrawRectangleRounded({rect.x + rect.width - 5, rect.y, 4, rect.height}, 1, 4, border);
+        float thumb = std::max(24.f, rect.height * rect.height / height);
+        DrawRectangleRounded({rect.x + rect.width - 5, rect.y + (rect.height - thumb) * scroll / maximum, 4, thumb}, 1,
+                             4, muted);
+    }
 }
 
 bool Ui::button(Rectangle rect, const std::string& label, bool selected, bool enabled) {
@@ -65,7 +134,7 @@ bool Ui::button(Rectangle rect, const std::string& label, bool selected, bool en
     Color fill = selected ? teal : hot ? Color{43, 61, 83, 255} : Color{28, 40, 58, 255};
     DrawRectangleRounded(rect, .18f, 8, enabled ? fill : Color{22, 31, 45, 255});
     DrawRectangleRoundedLinesEx(rect, .12f, 8, 1, selected ? teal : border);
-    center(label, rect.x + rect.width / 2, rect.y + (rect.height - 19) / 2, 19,
+    center(label, rect.x + rect.width / 2, rect.y + (rect.height - 20) / 2, 20,
            !enabled   ? muted
            : selected ? WHITE
                       : ink,
@@ -117,14 +186,18 @@ void Ui::hint(Rectangle rect, const std::string& label) {
     }
 }
 
-void Ui::finish() {
+void Ui::finish(bool updateCursor) {
     if (!tooltip.empty()) {
-        float width = MeasureTextEx(regular, tooltip.c_str(), 17, 0).x + 24;
-        float x = std::clamp(pointer.position.x - width / 2, 8.f, 1272 - width);
-        float y = std::clamp(pointer.position.y + 25, 8.f, 756.f);
-        DrawRectangleRounded({x, y, width, 30}, .1f, 8, Color{35, 41, 45, 250});
-        text(tooltip, x + 12, y + 4, 17, WHITE);
+        float width = std::min(MeasureTextEx(regular, tooltip.c_str(), 18, 0).x + 24, tooltipBounds.width - 16);
+        float height = wrapped(tooltip, -10000, -10000, width - 24, 18) + 12;
+        float x = std::clamp(pointer.position.x - width / 2, tooltipBounds.x + 8,
+                             tooltipBounds.x + tooltipBounds.width - width - 8);
+        float y = std::clamp(pointer.position.y + 25, tooltipBounds.y + 8,
+                             tooltipBounds.y + tooltipBounds.height - height - 8);
+        DrawRectangleRounded({x, y, width, height}, .1f, 8, Color{35, 49, 68, 255});
+        wrapped(tooltip, x + 12, y + 6, width - 24, 18, WHITE);
     }
-    SetMouseCursor(pointerHand ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
+    if (updateCursor)
+        SetMouseCursor(pointerHand ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
 }
 } // namespace lightlab

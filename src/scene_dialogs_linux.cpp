@@ -9,8 +9,10 @@ namespace lightlab {
 void processSceneDialogs(App& app, void*) {
     if (!app.library)
         return;
-    bool open = app.openRequested;
-    bool save = app.saveRequested || app.saveAsRequested;
+    bool report = app.notebookExportRequested;
+    app.notebookExportRequested = false;
+    bool open = !report && app.openRequested;
+    bool save = app.saveRequested || app.saveAsRequested || report;
     app.openRequested = app.saveRequested = app.saveAsRequested = false;
     if (!open && !save)
         return;
@@ -20,6 +22,8 @@ void processSceneDialogs(App& app, void*) {
                     ? app.library->scenesDirectory() / (std::string(presetName(app.scene.preset)) + ".lightscene")
                     : app.library->currentPath())
                    .string();
+    if (report)
+        initial = (app.library->scenesDirectory().parent_path() / "Light Lab experiment report.html").string();
     int output[2];
     if (pipe(output) != 0)
         return;
@@ -33,7 +37,8 @@ void processSceneDialogs(App& app, void*) {
                    initial.c_str(), "--file-filter=Light Lab scenes | *.lightscene *.txt", nullptr);
         else
             execlp("zenity", "zenity", "--file-selection", "--save", "--confirm-overwrite",
-                   "--title=Save Light Lab scene", "--filename", initial.c_str(), nullptr);
+                   report ? "--title=Export experiment class report" : "--title=Save Light Lab scene", "--filename",
+                   initial.c_str(), nullptr);
         _exit(127);
     }
     close(output[1]);
@@ -62,7 +67,9 @@ void processSceneDialogs(App& app, void*) {
         path.pop_back();
     if (path.empty())
         return;
-    if (open)
+    if (report)
+        app.exportNotebook(path);
+    else if (open)
         app.openNamed(path);
     else
         app.saveNamed(path);
