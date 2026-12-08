@@ -26,7 +26,7 @@ struct ExperimentNotebook {
     std::vector<ExperimentEntry> entries;
     bool save(const std::filesystem::path& path) const;
     bool load(const std::filesystem::path& path);
-    bool exportHtml(const std::filesystem::path& path) const;
+    bool exportHtml(const std::filesystem::path& path, const ExperimentEntry* selected = nullptr) const;
 };
 
 std::string encodeBase64(const unsigned char* bytes, size_t count);

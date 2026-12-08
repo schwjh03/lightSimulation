@@ -281,6 +281,69 @@ int runEducationChecks(App&, RenderTexture2D texture) {
                   reportHtml.find("Download detector CSV") != std::string::npos &&
                   reportHtml.find(".lightscene") != std::string::npos,
               "report embeds screenshot, CSV and captured scene without external assets");
+        auto readReport = [](const std::filesystem::path& path) {
+            std::ifstream input(path);
+            return std::string((std::istreambuf_iterator<char>(input)), {});
+        };
+        auto attachment = [](const std::string& data) {
+            return encodeBase64(reinterpret_cast<const unsigned char*>(data.data()), data.size());
+        };
+        const auto originalScene = a.scene;
+        const auto originalNotebook = a.notebook;
+        a.notebook.entries[0].notes = "Note with attached screen";
+        a.scene = makeScene(Preset::Relay);
+        a.captureObservation(texture);
+        const auto attached = a.notebook.entries[0];
+        check(a.notebook.entries.size() == 1 && attached.sceneFile == sceneData(a.scene) &&
+                  attached.screenshot != entry.screenshot && attached.notes == "Note with attached screen",
+              "Capture screen replaces selected note attachment and preserves its text");
+        a.scene = makeScene(Preset::Blank);
+        auto livePath = root / "attached-report.html";
+        check(a.exportNotebook(livePath.u8string()), "export notes with explicitly captured screens");
+        auto attachedReport = readReport(livePath);
+        check(attachedReport.find(attached.screenshot) != std::string::npos &&
+                  attachedReport.find(attachment(attached.sceneFile)) != std::string::npos &&
+                  attachedReport.find(attachment(sceneData(a.scene))) == std::string::npos &&
+                  attachedReport.find("Current lab scene at export") == std::string::npos,
+              "changing bench after capture does not change note screenshot or scene in export");
+        check(a.notebook.entries[0].screenshot == attached.screenshot && a.notebook.entries.size() == 1,
+              "export leaves note attachments unchanged");
+        a.notebook.entries.assign(40, attached);
+        a.editObservation(0);
+        a.captureObservation(texture);
+        check(a.notebook.entries.size() == 40 && a.notebook.entries[0].sceneFile == sceneData(a.scene) &&
+                  a.notebook.entries[1].sceneFile == attached.sceneFile,
+              "recapture works at notebook limit and updates only the selected note");
+        // A fresh App starts with a separate draft, so capture creates its first note.
+        App draft(true);
+        draft.ui.load();
+        draft.notebook.notes = "New note";
+        draft.captureObservation(texture);
+        check(draft.notebook.entries.size() == 1 && draft.notebook.entries[0].notes == "New note",
+              "capturing a new draft creates a note with an attached screen");
+        const auto firstNote = draft.notebook.entries[0];
+        draft.newObservation();
+        check(draft.notebook.entries.size() == 2 && draft.notebook.entries[1].title.empty() &&
+                  draft.notebook.entries[1].notes.empty() && draft.notebook.entries[1].screenshot.empty(),
+              "new observation immediately creates a blank tab without copying text or screen");
+        draft.notebookInsertText("Second note title");
+        draft.captureObservation(texture);
+        check(draft.notebook.entries.size() == 2 && draft.notebook.entries[1].title == "Second note title" &&
+                  !draft.notebook.entries[1].screenshot.empty() &&
+                  draft.notebook.entries[0].screenshot == firstNote.screenshot,
+              "typing and capturing affect only the new tab");
+        draft.notebook.entries.resize(40);
+        draft.newObservation();
+        check(draft.notebook.entries.size() == 40, "new observation respects notebook limit");
+        draft.ui.unload();
+        check(!draft.exportNotebook((root / "missing-folder" / "report.html").u8string()),
+              "failed report write returns failure");
+        a.scene = originalScene;
+        a.rays = traceScene(a.scene);
+        a.readings = readDetectors(a.scene, a.rays);
+        a.notebook = originalNotebook;
+        a.editObservation(0);
+        a.persistNotebook();
         check(encodeBase64(reinterpret_cast<const unsigned char*>("abc"), 3) == "YWJj",
               "report attachments use correct base64 encoding");
         {

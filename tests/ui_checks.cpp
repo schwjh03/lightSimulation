@@ -258,6 +258,16 @@ UiChecks::UiChecks(App& target, bool test) : app(target), enabled(test) {
          [this] { return app.notebook.entries.size() == 1 && app.notebook.entries[0].notes.empty(); }},
         {"undo notebook clear", click(1170, 592),
          [this] { return app.notebook.entries[0].notes == "Live observation note"; }},
+        {"new observation tab", click(1050, 554), [this] {
+             return app.notebook.entries.size() == 2 && app.notebook.entries[1].notes.empty() &&
+                    app.notebook.entries[1].screenshot.empty();
+         }},
+        {"switch to first observation tab", click(975, 440), [this] {
+             app.focusNotebookAt({400, 400});
+             app.notebookInsertText("!");
+             return app.notebook.entries[0].notes == "Live observation note!" &&
+                    app.notebook.entries[1].notes.empty();
+         }},
         {"close experiment notebook", click(1190, 120), [this] { return !app.notebookOpen; }},
         {"close study panel", click(1237, 170), [this] { return !app.studyOpen; }}};
     steps.insert(steps.end(), studySteps.begin(), studySteps.end());

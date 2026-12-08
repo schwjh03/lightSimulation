@@ -283,7 +283,11 @@ bool ExperimentNotebook::load(const std::filesystem::path& path) {
     return true;
 }
 
-bool ExperimentNotebook::exportHtml(const std::filesystem::path& path) const {
+bool ExperimentNotebook::exportHtml(const std::filesystem::path& path, const ExperimentEntry* selected) const {
+    const auto& reportTitle = selected ? selected->title : title;
+    const auto& reportHypothesis = selected ? selected->hypothesis : hypothesis;
+    const auto& reportNotes = selected ? selected->notes : notes;
+    const auto& reportConclusion = selected ? selected->conclusion : conclusion;
     auto temporary = path;
     temporary += ".tmp";
     std::ofstream file(temporary, std::ios::binary);
@@ -295,18 +299,17 @@ bool ExperimentNotebook::exportHtml(const std::filesystem::path& path) const {
          << "@media "
             "print{body{margin:0;font-size:11pt}article{break-before:page}img{max-height:140mm;object-fit:contain}a{"
             "color:inherit}}"
-         << "</style><h1>" << html(title) << "</h1><p>Light Lab 2D experiment report</p>"
-         << "<h2>Hypothesis</h2><p class='notes'>" << html(hypothesis)
-         << "</p><h2>Notes and measurements</h2><p class='notes'>" << html(notes)
-         << "</p><h2>Conclusion</h2><p class='notes'>" << html(conclusion) << "</p>";
-    size_t number = 0;
-    for (const auto& e : entries) {
+         << "</style><h1>" << html(reportTitle) << "</h1><p>Light Lab 2D experiment report</p>"
+         << "<h2>Hypothesis</h2><p class='notes'>" << html(reportHypothesis)
+         << "</p><h2>Notes and measurements</h2><p class='notes'>" << html(reportNotes)
+         << "</p><h2>Conclusion</h2><p class='notes'>" << html(reportConclusion) << "</p>";
+    auto writeEntry = [&](const ExperimentEntry& e, const std::string& heading, const std::string& stem) {
         auto dataLink = [&](const std::string& data, const char* type, const std::string& filename, const char* label) {
             file << "<a download='" << filename << "' href='data:" << type << ";base64,"
                  << encodeBase64(reinterpret_cast<const unsigned char*>(data.data()), data.size()) << "'>" << label
                  << "</a> ";
         };
-        file << "<article><h2>Observation " << ++number << ": " << html(e.title) << "</h2><p>" << html(e.time)
+        file << "<article><h2>" << html(heading) << ": " << html(e.title) << "</h2><p>" << html(e.time)
              << "</p>";
         if (!e.screenshot.empty())
             file << "<img alt='Captured optical bench' src='data:image/png;base64," << e.screenshot << "'>";
@@ -317,10 +320,16 @@ bool ExperimentNotebook::exportHtml(const std::filesystem::path& path) const {
                           {"Settings", e.settings}})
             file << "<h3>" << item.first << "</h3><p class='notes'>" << html(item.second) << "</p>";
         file << "<h3>Detector readings</h3><pre>" << html(e.spectrumCsv) << "</pre>";
-        dataLink(e.spectrumCsv, "text/csv", "observation-" + std::to_string(number) + ".csv", "Download detector CSV");
-        dataLink(e.sceneFile, "text/plain", "observation-" + std::to_string(number) + ".lightscene",
+        dataLink(e.spectrumCsv, "text/csv", stem + ".csv", "Download detector CSV");
+        dataLink(e.sceneFile, "text/plain", stem + ".lightscene",
                  "Download captured scene");
         file << "</article>";
+    };
+
+    size_t number = 0;
+    for (const auto& entry : entries) {
+        ++number;
+        writeEntry(entry, "Observation " + std::to_string(number), "observation-" + std::to_string(number));
     }
     file << "<footer>Sampled geometric optics. Focal markers are paraxial predictions for an isolated lens in air. "
          << "Detector power is relative to all sources. Weak branches and paths beyond the tracing limits are omitted. "

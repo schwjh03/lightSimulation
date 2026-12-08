@@ -602,6 +602,19 @@ std::vector<std::string*> App::notebookFields() {
     return {&notebook.title, &notebook.hypothesis, &notebook.notes, &notebook.conclusion};
 }
 
+void App::newObservation() {
+    if (notebook.entries.size() >= 40) {
+        notebookMessage = "Notebook full. Delete an observation to add another.";
+        return;
+    }
+    notebook.entries.emplace_back();
+    editObservation(static_cast<int>(notebook.entries.size()) - 1);
+    notebookField = 0;
+    notebookCursor = 0;
+    notebookMessage = "New observation. Write your notes, then capture a screen.";
+    persistNotebook();
+}
+
 void App::editObservation(int index) {
     if (index < 0 || index >= static_cast<int>(notebook.entries.size()))
         return;
@@ -862,7 +875,7 @@ bool App::notebookTextBox(Rectangle rect, std::string& value, int field, const c
 void App::drawNotebook() {
     DrawRectangle(0, 72, 1280, 704, Fade(BLACK, .7f));
     DrawRectangleRounded({305, 90, 951, 669}, .025f, 8, paper);
-    ui.text(notebookEditing >= 0 ? TextFormat("Observation %d / autosaved", notebookEditing + 1) : "Notebook / capture draft",
+    ui.text(notebookEditing >= 0 ? TextFormat("Observation %d", notebookEditing + 1) : "Experiment notebook",
             330, 104, 29, ink, true);
     DrawRectangleRounded({318, 141, 579, 550}, .025f, 8, panelCard);
     DrawRectangleRounded({900, 141, 332, 550}, .04f, 8, panelCard);
@@ -879,10 +892,10 @@ void App::drawNotebook() {
     notebookTextBox({330, 244, 555, 101}, *fields[1], 1, "Hypothesis");
     notebookTextBox({330, 382, 555, 139}, *fields[2], 2, "Notes and measurements");
     notebookTextBox({330, 558, 555, 125}, *fields[3], 3, "Conclusion");
-    ui.text("Collect your evidence", 914, 155, 23, ink, true);
-    ui.wrapped("Save a screenshot, scene settings, measurements and detector readings together.", 914, 195, 300, 21,
+    ui.text("Observation tools", 914, 155, 23, ink, true);
+    ui.wrapped("Capture the bench for this note. Its screen stays attached when you export.", 914, 195, 290, 19,
                ink);
-    if (ui.button({910, 282, 310, 37}, "Capture observation", true, notebook.entries.size() < 40)) {
+    if (ui.button({910, 282, 310, 37}, "Capture screen", true, notebookEditing >= 0 || notebook.entries.size() < 40)) {
         captureNotebookRequested = true;
         notebookField = -1;
     }
@@ -894,17 +907,21 @@ void App::drawNotebook() {
             detectorColor, true);
     if (!notebook.entries.empty()) {
         notebookObservation = std::clamp(notebookObservation, 0, static_cast<int>(notebook.entries.size()) - 1);
-        if (ui.button({910, 424, 95, 28}, "Prev", false, notebookObservation > 0))
-            editObservation(std::max(0, notebookObservation - 1));
-        ui.center(std::to_string(notebookObservation + 1), 1064, 429, 17, ink, true);
-        if (ui.button({1125, 424, 95, 28}, "Next", false, notebookObservation + 1 < static_cast<int>(notebook.entries.size())))
-            editObservation(std::min(static_cast<int>(notebook.entries.size()) - 1, notebookObservation + 1));
+        if (ui.button({910, 424, 32, 32}, "<", false, notebookObservation > 0))
+            editObservation(notebookObservation - 1);
+        const int firstTab = (notebookObservation / 4) * 4;
+        for (int i = firstTab; i < std::min(firstTab + 4, static_cast<int>(notebook.entries.size())); ++i) {
+            if (ui.button({950.f + (i - firstTab) * 58.f, 424, 50, 32}, std::to_string(i + 1),
+                          notebookEditing == i))
+                editObservation(i);
+        }
+        if (ui.button({1188, 424, 32, 32}, ">", false,
+                      notebookObservation + 1 < static_cast<int>(notebook.entries.size())))
+            editObservation(notebookObservation + 1);
         const auto& entry = notebook.entries[notebookObservation];
-        ui.beginClip({914, 469, 300, 70});
-        ui.wrapped((entry.title.empty() ? "Untitled observation" : entry.title) + "\n" + entry.time, 914, 469, 300, 19, ink);
-        EndScissorMode();
-        if (ui.button({910, 540, 310, 30}, "Show selected observation", notebookEditing >= 0))
-            editObservation(notebookObservation);
+        ui.text(ui.elide(entry.title.empty() ? "Untitled observation" : entry.title, 290, 18),
+                914, 474, 18, ink);
+        ui.text(entry.screenshot.empty() ? "No screen captured yet" : "Screen attached", 914, 503, 17, muted);
         if (ui.button({910, 578, 96, 30}, "Delete"))
             deleteObservation(notebookObservation);
         if (ui.button({1017, 578, 96, 30}, "Clear"))
@@ -913,25 +930,24 @@ void App::drawNotebook() {
     if (ui.button({1124, 578, 96, 30}, "Undo", false,
                   !notebookHistory.empty() && (!notebookHistory.back().removed || notebook.entries.size() < 40)))
         undoNotebook();
-    if (ui.button({910, 616, 310, 30}, "New observation draft", notebookEditing < 0)) {
-        notebookEditing = notebookField = -1;
-        notebookSelectAll = false;
-        notebookMessage = "New observation draft: write your notes, then Capture observation.";
-    }
-    ui.text("Autosaved. Clear keeps captured data.", 914, 652, 14, muted);
-    ui.text("Undo restores a clear or delete.", 914, 673, 14, muted);
+    if (ui.button({910, 540, 310, 30}, "New observation", false, notebook.entries.size() < 40))
+        newObservation();
+    ui.text("Changes save automatically.", 914, 626, 17, muted);
+    ui.text("Clear removes text; keeps the screen.", 914, 651, 16, muted);
+    ui.text("Undo restores a clear or delete.", 914, 675, 16, muted);
 
     DrawRectangleRounded({318, 701, 914, 44}, .15f, 6, panelCard);
     ui.wrapped(notebookMessage.empty()
-                   ? "Draft saved on close  /  Tab: next field  /  Ctrl+A: select all  /  Ctrl+V: paste"
+                   ? "Tab: next field    Ctrl+A: select all    Ctrl+V: paste"
                    : notebookMessage,
                333, 710, 880, 19, detectorColor);
 }
 
-void App::captureObservation(RenderTexture2D texture) {
-    captureNotebookRequested = false;
-    if (notebook.entries.size() >= 40)
-        return;
+bool App::captureNotebookEntry(RenderTexture2D texture, ExperimentEntry& entry) {
+    if (!texture.id || !texture.texture.id) {
+        notebookMessage = "Could not create a screenshot. Report was not exported.";
+        return false;
+    }
     bool open = notebookOpen, study = studyOpen;
     auto pointer = ui.pointer;
     float pixelScale = ui.pixelScale;
@@ -954,9 +970,8 @@ void App::captureObservation(RenderTexture2D texture) {
         notebookMessage = "Screenshot capture failed. Please try again.";
         if (png)
             MemFree(png);
-        return;
+        return false;
     }
-    ExperimentEntry entry;
     entry.title = *notebookFields()[0];
     entry.hypothesis = *notebookFields()[1];
     entry.notes = *notebookFields()[2];
@@ -984,23 +999,42 @@ void App::captureObservation(RenderTexture2D texture) {
     entry.spectrumCsv = detectorCsv(scene, readings);
     entry.screenshot = encodeBase64(png, static_cast<size_t>(size));
     MemFree(png);
+    return true;
+}
+
+void App::captureObservation(RenderTexture2D texture) {
+    captureNotebookRequested = false;
+    const int target = notebookEditing;
+    if (target < 0 && notebook.entries.size() >= 40)
+        return;
+    ExperimentEntry entry;
+    if (!captureNotebookEntry(texture, entry))
+        return;
     size_t storage = entry.screenshot.size();
-    for (const auto& e : notebook.entries)
-        storage += e.screenshot.size();
+    for (int i = 0; i < static_cast<int>(notebook.entries.size()); ++i)
+        if (i != target)
+            storage += notebook.entries[i].screenshot.size();
     if (storage > 80 * 1024 * 1024) {
         notebookMessage = "Notebook image limit reached. Export your existing observations before continuing.";
         return;
     }
-    notebook.entries.push_back(std::move(entry));
-    editObservation(static_cast<int>(notebook.entries.size()) - 1);
-    notebookMessage = "Observation captured with screenshot, settings and measurements.";
+    if (target >= 0) {
+        notebook.entries[target] = std::move(entry);
+        editObservation(target);
+    } else {
+        notebook.entries.push_back(std::move(entry));
+        editObservation(static_cast<int>(notebook.entries.size()) - 1);
+    }
+    notebookMessage = "Screen attached to this note with scene settings and measurements.";
     if (library && !notebook.save(library->scenesDirectory().parent_path() / "experiments.labbook"))
         notebookMessage = "Captured in memory, but saving the notebook failed. Export the report now.";
 }
 
 bool App::exportNotebook(const std::string& path) {
-    bool ok = notebook.exportHtml(std::filesystem::u8path(path));
-    notebookMessage = ok ? "Report exported. Open it in a browser to print or save as PDF."
+    // Export only the screens explicitly attached to notes, never the live bench.
+    const ExperimentEntry* selected = notebookEditing >= 0 && notebookEditing < static_cast<int>(notebook.entries.size()) ? &notebook.entries[notebookEditing] : nullptr;
+    bool ok = notebook.exportHtml(std::filesystem::u8path(path), selected);
+    notebookMessage = ok ? "Report exported with each note and its captured screen."
                          : "Could not write the report. Choose another location.";
     if (library)
         notebook.save(library->scenesDirectory().parent_path() / "experiments.labbook");

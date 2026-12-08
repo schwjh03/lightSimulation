@@ -192,6 +192,29 @@ make test-core             # Optics and scene tests; no display required
 make test                  # Also run the rendered UI checks; requires a desktop
 ```
 
+For faster Linux builds:
+
+```bash
+make full                  # Incremental parallel build and launch (4 jobs)
+make full JOBS=8            # Use 8 parallel jobs
+make -j4 build             # Incremental build without launching
+make rebuild               # Delete saved app data, rebuild and launch
+make clean                 # Remove app/test objects and binaries; keep raylib/results
+```
+
+`make rebuild` resets the app's local data before rebuilding: this deletes saved
+scenes, recovery/session files, and notebook observations in
+`$XDG_DATA_HOME/LightLab2D` (when absolute) or `~/.local/share/LightLab2D` on Linux,
+and `%LOCALAPPDATA%\LightLab2D` on Windows. It then launches a fresh session.
+Use `make full` to keep saved work. The raylib build cache is retained on Linux.
+
+Linux builds compile each changed `.cpp` file separately and track its included
+headers automatically. Unchanged objects are reused across the app and test
+executables. Compiler/linker flag changes invalidate the relevant outputs, and
+the root executable is copied only when it changes. `make full` no longer cleans
+first. The Windows branch retains its PowerShell build workflow; its compilation
+is still a full application build.
+
 The Makefile uses an installed raylib from `pkg-config` when available. Otherwise,
 it downloads raylib 5.5 on the first build and builds a native static library under
 `build/`; this first build needs internet access. The bundled Windows archive is
@@ -224,7 +247,7 @@ python3 scripts/run_tests.py --suite core      # Optics and save/load; no displa
 python3 scripts/run_tests.py --suite gui       # UI, native windows and notebook
 python3 scripts/run_tests.py --no-build        # Reuse existing test executables
 python3 scripts/run_tests.py --headless        # Linux virtual display via Xvfb
-python3 -m unittest discover -s tests -p 'test_*.py'  # Check the runner itself
+python3 -m unittest discover -s tests -p 'test_*.py'  # Check runner and incremental builds
 ```
 
 On Windows, use `python` instead of `python3`; the runner invokes `build.ps1`
@@ -323,15 +346,15 @@ Inspector captures also write a `.object.bmp` companion image for the separate w
 - **Notebook** records an experiment title, hypothesis, notes and conclusion.
   It also opens in a separate resizable window, with **Dock** / **Pop out**.
   Both windows remember their desktop position when reopened during a session.
-  **Capture observation** attaches a clean screenshot, a restorable scene,
+  **Capture screen** attaches a clean screenshot, a restorable scene,
   exact settings, ruler/protractor values, focal data when enabled, the selected
   ray explanation, and detector spectrum CSV. Later scene changes do not alter
   captured data. Up to 40 observations are retained.
-  Capturing or selecting an observation with **Prev** / **Next** loads its text
+  Capturing or selecting an observation with numbered tabs loads its text
   into the fields. Changes save automatically as you type, including deletions
   within a text field. Screenshots and captured readings stay unchanged.
-  **New observation draft** switches to your separate draft; **Capture observation**
-  creates a new record with the visible text and current simulation readings.
+  **New observation** creates and selects a blank tab immediately. Write its text
+  and use **Capture screen** to attach the current bench.
   **Delete** removes the selected record, including its attachments. When only
   one observation remains, Delete clears its text instead. **Clear** empties the
   title, hypothesis, notes and conclusion while keeping the observation and its
@@ -341,8 +364,11 @@ Inspector captures also write a `.object.bmp` companion image for the separate w
 - Drafts and observations are stored beside the scene library in
   `experiments.labbook` and restored on the next launch. Text fields support
   Tab, arrow keys, Home/End, selection with Ctrl+A, and clipboard shortcuts.
-  **Export class report** writes a self-contained HTML document with embedded
-  screenshots and download links for each captured scene and detector CSV.
+  **Capture screen** attaches the current bench screenshot, scene and readings to
+  the selected note. Clicking it again replaces that note's capture while keeping
+  its text. Use **New observation** then **Capture screen** for another note.
+  **Export class report** uses each note's attached screen and captured data;
+  changing the live bench later does not change the exported note's capture.
   Open it in a browser and use Print to save a PDF for a class report.
 
 `--study`, `--study-tools`, `--study-source`, and `--notebook` open the
@@ -377,7 +403,8 @@ write `education-checks.txt` in the suite run’s `gui/` results folder.
 | `tests/scene_library_tests.cpp` | Tests named saves, reopening, migration, recovery protection, and scene switching. |
 | `tests/education_checks.cpp` | Tests educational physics, history, reports, measurements, and floating panels. |
 | `build.ps1` | Compiles and links the program; optionally runs the tests. |
-| `Makefile` | Builds and launches by default; also provides build and test targets. |
+| `Makefile` | Incremental Linux compilation, parallel full builds, and build/test/clean targets. |
+| `tests/test_build.py` | Checks incremental builds, dependency tracking, flag changes, and cache preservation. |
 | `make.ps1` | Finds GNU Make on PATH or in the standard MSYS2 installation. |
 
 ## How a Frame Works

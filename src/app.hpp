@@ -58,6 +58,7 @@ public:
     void focusNotebookAt(Vector2 position);
     void persistNotebook();
     void editObservation(int index);
+    void newObservation();
     void deleteObservation(int index);
     void clearObservation(int index);
     void undoNotebook();
@@ -134,6 +135,7 @@ private:
     void drawStudy();
     void drawStudyOverlay();
     void drawNotebook();
+    bool captureNotebookEntry(RenderTexture2D texture, ExperimentEntry& entry);
     bool handleStudyInput();
     void updateNotebookInput();
     bool notebookTextBox(Rectangle rect, std::string& value, int field, const char* label);
