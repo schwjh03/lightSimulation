@@ -243,6 +243,21 @@ UiChecks::UiChecks(App& target, bool test) : app(target), enabled(test) {
         {"open experiment notebook", click(200, 614), [this] { return app.notebookOpen; }},
         {"capture experiment", click(1050, 300),
          [this] { return app.notebook.entries.size() == 1 && !app.notebook.entries[0].screenshot.empty(); }},
+        {"edit captured notes directly", click(400, 400), [this] {
+             app.notebookInsertText("Live observation note");
+             return app.notebook.entries[0].notes == "Live observation note";
+         }},
+        {"delete notebook observation", click(980, 592),
+         [this] { return app.notebook.entries.size() == 1 && app.notebook.entries[0].notes.empty(); }},
+        {"undo notebook deletion", click(1140, 592), [this] {
+             return app.notebook.entries.size() == 1 &&
+                    app.notebook.entries[0].notes == "Live observation note" &&
+                    !app.notebook.entries[0].screenshot.empty();
+         }},
+        {"clear notebook observation", click(1065, 592),
+         [this] { return app.notebook.entries.size() == 1 && app.notebook.entries[0].notes.empty(); }},
+        {"undo notebook clear", click(1170, 592),
+         [this] { return app.notebook.entries[0].notes == "Live observation note"; }},
         {"close experiment notebook", click(1190, 120), [this] { return !app.notebookOpen; }},
         {"close study panel", click(1237, 170), [this] { return !app.studyOpen; }}};
     steps.insert(steps.end(), studySteps.begin(), studySteps.end());

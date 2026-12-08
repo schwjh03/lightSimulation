@@ -57,6 +57,11 @@ public:
     void notebookInsertText(const std::string& input);
     void focusNotebookAt(Vector2 position);
     void persistNotebook();
+    void editObservation(int index);
+    void deleteObservation(int index);
+    void clearObservation(int index);
+    void undoNotebook();
+    void notebookTextChanged();
     bool studyOpen = false, notebookOpen = false, focalMarkers = false;
     bool studyDetached = true, notebookDetached = true;
     bool captureNotebookRequested = false, notebookExportRequested = false;
@@ -114,6 +119,10 @@ private:
     Measurement measurementDraft{}, measurementOriginal{};
     Vector2 measurementAnchor{};
     int notebookField = -1, notebookObservation = -1;
+    int notebookEditing = -1;
+    struct NotebookAction { int index; ExperimentEntry entry; bool removed; };
+    std::vector<NotebookAction> notebookHistory;
+    std::vector<std::string*> notebookFields();
     size_t notebookCursor = 0;
     bool notebookSelectAll = false;
     Vector2 studyOffset{}, studyDragAnchor{};

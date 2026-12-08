@@ -214,8 +214,46 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Test
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Test -NoPublish
 ```
 
+### Running the test suite
+
+Install Python 3.8 or newer, then run from the repository root:
+
+```bash
+python3 scripts/run_tests.py                   # Build and run everything
+python3 scripts/run_tests.py --suite core      # Optics and save/load; no display
+python3 scripts/run_tests.py --suite gui       # UI, native windows and notebook
+python3 scripts/run_tests.py --no-build        # Reuse existing test executables
+python3 scripts/run_tests.py --headless        # Linux virtual display via Xvfb
+python3 -m unittest discover -s tests -p 'test_*.py'  # Check the runner itself
+```
+
+On Windows, use `python` instead of `python3`; the runner invokes `build.ps1`
+with the existing MinGW toolchain. Windows graphical tests require a desktop
+session. Linux headless tests require `xvfb` and `xauth` (for example,
+`sudo apt install xvfb xauth` on Ubuntu/Debian), plus the normal build/OpenGL
+prerequisites. If `DISPLAY` is absent, the runner automatically tries Xvfb.
+An inaccessible desktop produces a failure; tests are never silently skipped.
+
+`make test` uses the same runner. On Linux, `make test-core` and `make test-gui`
+run individual groups. The suite builds into `build/` without replacing the
+published app, and uses test sessions and temporary scene libraries rather
+than your saved experiments. Each run has its own directory under
+`build/test-results/`, containing console logs, graphical check reports,
+`summary.json`, and a CI-compatible `junit.xml`. The final console line gives
+that directory. Old reports cannot make a new run pass.
+
+The runner returns exit code 0 only when every requested group passes. Build
+failures stop the run; other failed groups do not prevent independent groups
+from running. Each test process has a 180-second timeout; override it with
+`--timeout 300`. Builds have a separate 900-second limit (`--build-timeout`).
+Notebook coverage includes autosaving, clear/delete behavior, clearing the last
+observation, independent notebook undo, preserving captured data, and report
+export. Linux and Windows run their respective native-window checks; Windows
+also checks the floating Study/Notebook panels.
+
 The test command checks optical geometry and save/load, then drives the actual
-rendered UI with simulated pointer input. It writes `build/ui-checks.txt`.
+rendered UI with simulated pointer input. Its `gui/` results folder contains
+`ui-checks.txt`, `detector-window-checks.txt`, and `education-checks.txt`.
 The tests cover Snell's law, wavelength-dependent bending, total internal
 reflection, spectral mixtures, mirror/wall interactions, old and new save files,
 and prism placement, moving, sizing, rotation, deletion, and undo through the UI.
@@ -225,7 +263,7 @@ Native object window checks cover desktop movement, negative monitor coordinates
 resizing, live updates, close/reopen, multiple windows, deletion, Undo, and editing
 all object types. Named-scene tests cover independent files, auto-save on switching,
 Save As copies, reopening, migration, invalid files, and restoring save destinations.
-Their report is written to `build/detector-window-checks.txt`.
+Their report is included in each suite run’s `gui/` results folder.
 
 For reproducible previews without loading or replacing your saved scene:
 
@@ -288,8 +326,18 @@ Inspector captures also write a `.object.bmp` companion image for the separate w
   **Capture observation** attaches a clean screenshot, a restorable scene,
   exact settings, ruler/protractor values, focal data when enabled, the selected
   ray explanation, and detector spectrum CSV. Later scene changes do not alter
-  captured data. **Update captured notes** edits only the text of the selected
-  observation. Up to 40 observations are retained.
+  captured data. Up to 40 observations are retained.
+  Capturing or selecting an observation with **Prev** / **Next** loads its text
+  into the fields. Changes save automatically as you type, including deletions
+  within a text field. Screenshots and captured readings stay unchanged.
+  **New observation draft** switches to your separate draft; **Capture observation**
+  creates a new record with the visible text and current simulation readings.
+  **Delete** removes the selected record, including its attachments. When only
+  one observation remains, Delete clears its text instead. **Clear** empties the
+  title, hypothesis, notes and conclusion while keeping the observation and its
+  captured data. **Undo** reverses the last clear or delete, supporting the last
+  10 actions in this session independently of simulation undo. At the
+  40-observation limit, delete a record before restoring a deleted record.
 - Drafts and observations are stored beside the scene library in
   `experiments.labbook` and restored on the next launch. Text fields support
   Tab, arrow keys, Home/End, selection with Ctrl+A, and clipboard shortcuts.
@@ -300,7 +348,7 @@ Inspector captures also write a `.object.bmp` companion image for the separate w
 `--study`, `--study-tools`, `--study-source`, and `--notebook` open the
 corresponding panels at startup. They can be combined with an isolated demo and
 `--capture` for reproducible previews. Education checks run with `make test` and
-write `build/education-checks.txt`, alongside the existing test reports.
+write `education-checks.txt` in the suite run’s `gui/` results folder.
 
 ## Source Map
 

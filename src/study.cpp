@@ -542,14 +542,14 @@ void App::drawStudy() {
             return;
         }
         selectedLaser = std::clamp(selectedLaser, 0, static_cast<int>(scene.lasers.size()) - 1);
-        if (ui.button({850, 240, 80, 29}, "Prev")) {
+        if (ui.button({850, 240, 80, 29}, "Prev", false, notebookObservation > 0)) {
             selectedLaser =
                 (selectedLaser + static_cast<int>(scene.lasers.size()) - 1) % static_cast<int>(scene.lasers.size());
             selected = -2;
         }
         ui.center(TextFormat("Source %d / %u", selectedLaser + 1, static_cast<unsigned>(scene.lasers.size())), 1048,
                   246, 17, ink, true);
-        if (ui.button({1168, 240, 80, 29}, "Next")) {
+        if (ui.button({1168, 240, 80, 29}, "Next", false, notebookObservation + 1 < static_cast<int>(notebook.entries.size()))) {
             selectedLaser = (selectedLaser + 1) % static_cast<int>(scene.lasers.size());
             selected = -2;
         }
@@ -594,6 +594,82 @@ void App::drawStudy() {
     }
 }
 
+std::vector<std::string*> App::notebookFields() {
+    if (notebookEditing >= 0 && notebookEditing < static_cast<int>(notebook.entries.size())) {
+        auto& entry = notebook.entries[notebookEditing];
+        return {&entry.title, &entry.hypothesis, &entry.notes, &entry.conclusion};
+    }
+    return {&notebook.title, &notebook.hypothesis, &notebook.notes, &notebook.conclusion};
+}
+
+void App::editObservation(int index) {
+    if (index < 0 || index >= static_cast<int>(notebook.entries.size()))
+        return;
+    notebookEditing = notebookObservation = index;
+    notebookField = -1;
+    notebookSelectAll = false;
+    notebookMessage = "Observation " + std::to_string(index + 1) + ": text changes save automatically.";
+}
+
+void App::notebookTextChanged() {
+    notebookMessage = notebookEditing >= 0 ? "Observation text saved. Captured data is unchanged."
+                                           : "Capture draft saved.";
+    persistNotebook();
+}
+
+void App::deleteObservation(int index) {
+    if (index < 0 || index >= static_cast<int>(notebook.entries.size()))
+        return;
+    if (notebook.entries.size() == 1) {
+        clearObservation(index);
+        return;
+    }
+    // Notebook history is independent of simulation checkpoints.
+    if (notebookHistory.size() == 10)
+        notebookHistory.erase(notebookHistory.begin());
+    notebookHistory.push_back({index, std::move(notebook.entries[index]), true});
+    notebook.entries.erase(notebook.entries.begin() + index);
+    notebookEditing = notebookObservation = notebookField = -1;
+    notebookSelectAll = false;
+    if (!notebook.entries.empty())
+        editObservation(std::min(index, static_cast<int>(notebook.entries.size()) - 1));
+    notebookMessage = "Observation deleted. Undo restores its text and captured data.";
+    persistNotebook();
+}
+
+void App::clearObservation(int index) {
+    if (index < 0 || index >= static_cast<int>(notebook.entries.size()))
+        return;
+    auto& entry = notebook.entries[index];
+    if (entry.title.empty() && entry.hypothesis.empty() && entry.notes.empty() && entry.conclusion.empty())
+        return;
+    if (notebookHistory.size() == 10)
+        notebookHistory.erase(notebookHistory.begin());
+    notebookHistory.push_back({index, entry, false});
+    entry.title.clear();
+    entry.hypothesis.clear();
+    entry.notes.clear();
+    entry.conclusion.clear();
+    editObservation(index);
+    notebookMessage = "Observation text cleared. Captured data kept. Undo restores the text.";
+    persistNotebook();
+}
+
+void App::undoNotebook() {
+    if (notebookHistory.empty() || (notebookHistory.back().removed && notebook.entries.size() >= 40))
+        return;
+    auto action = std::move(notebookHistory.back());
+    notebookHistory.pop_back();
+    int index = std::min(action.index, static_cast<int>(notebook.entries.size()));
+    if (action.removed)
+        notebook.entries.insert(notebook.entries.begin() + index, std::move(action.entry));
+    else
+        notebook.entries[index] = std::move(action.entry);
+    editObservation(index);
+    notebookMessage = "Notebook action undone. Simulation unchanged.";
+    persistNotebook();
+}
+
 void App::persistNotebook() {
     if (library && !notebook.save(library->scenesDirectory().parent_path() / "experiments.labbook"))
         notebookMessage = "Could not save the notebook. Export a report to keep a copy.";
@@ -614,7 +690,7 @@ void App::renderEducationWindow(bool book) {
 
 void App::focusNotebookAt(Vector2 position) {
     const Rectangle boxes[] = {{330, 172, 555, 37}, {330, 244, 555, 101}, {330, 382, 555, 139}, {330, 558, 555, 125}};
-    std::string* fields[] = {&notebook.title, &notebook.hypothesis, &notebook.notes, &notebook.conclusion};
+    auto fields = notebookFields();
     for (int i = 0; i < 4; ++i)
         if (CheckCollisionPointRec(position, boxes[i])) {
             notebookField = i;
@@ -634,13 +710,14 @@ void App::notebookKeyInput(int key, bool control, bool shift) {
     }
     if (notebookField < 0)
         return;
-    std::string* fields[] = {&notebook.title, &notebook.hypothesis, &notebook.notes, &notebook.conclusion};
+    auto fields = notebookFields();
     if (key == KEY_TAB) {
         notebookField = (notebookField + (shift ? 3 : 1)) % 4;
         notebookCursor = fields[notebookField]->size();
         notebookSelectAll = false;
     }
     auto& text = *fields[notebookField];
+    const auto original = text;
     notebookCursor = std::min(notebookCursor, text.size());
     auto previous = [&] {
         size_t p = notebookCursor ? notebookCursor - 1 : 0;
@@ -706,13 +783,16 @@ void App::notebookKeyInput(int key, bool control, bool shift) {
     }
     if (key == KEY_ENTER && notebookField != 0)
         notebookInsertText("\n");
+    if (text != original)
+        notebookTextChanged();
 }
 
 void App::notebookInsertText(const std::string& input) {
     if (notebookField < 0)
         return;
-    std::string* fields[] = {&notebook.title, &notebook.hypothesis, &notebook.notes, &notebook.conclusion};
+    auto fields = notebookFields();
     auto& text = *fields[notebookField];
+    const auto original = text;
     notebookCursor = std::min(notebookCursor, text.size());
     if (notebookSelectAll) {
         text.clear();
@@ -729,6 +809,8 @@ void App::notebookInsertText(const std::string& input) {
     }
     text.insert(notebookCursor, input, 0, count);
     notebookCursor += count;
+    if (text != original)
+        notebookTextChanged();
 }
 
 void App::updateNotebookInput() {
@@ -780,7 +862,8 @@ bool App::notebookTextBox(Rectangle rect, std::string& value, int field, const c
 void App::drawNotebook() {
     DrawRectangle(0, 72, 1280, 704, Fade(BLACK, .7f));
     DrawRectangleRounded({305, 90, 951, 669}, .025f, 8, paper);
-    ui.text("Experiment notebook", 330, 104, 29, ink, true);
+    ui.text(notebookEditing >= 0 ? TextFormat("Observation %d / autosaved", notebookEditing + 1) : "Notebook / capture draft",
+            330, 104, 29, ink, true);
     DrawRectangleRounded({318, 141, 579, 550}, .025f, 8, panelCard);
     DrawRectangleRounded({900, 141, 332, 550}, .04f, 8, panelCard);
     DrawRectangleRec({330, 132, 901, 2}, border);
@@ -791,10 +874,11 @@ void App::drawNotebook() {
         notebookField = -1;
         persistNotebook();
     }
-    notebookTextBox({330, 172, 555, 37}, notebook.title, 0, "Experiment title");
-    notebookTextBox({330, 244, 555, 101}, notebook.hypothesis, 1, "Hypothesis");
-    notebookTextBox({330, 382, 555, 139}, notebook.notes, 2, "Notes and measurements");
-    notebookTextBox({330, 558, 555, 125}, notebook.conclusion, 3, "Conclusion");
+    auto fields = notebookFields();
+    notebookTextBox({330, 172, 555, 37}, *fields[0], 0, "Experiment title");
+    notebookTextBox({330, 244, 555, 101}, *fields[1], 1, "Hypothesis");
+    notebookTextBox({330, 382, 555, 139}, *fields[2], 2, "Notes and measurements");
+    notebookTextBox({330, 558, 555, 125}, *fields[3], 3, "Conclusion");
     ui.text("Collect your evidence", 914, 155, 23, ink, true);
     ui.wrapped("Save a screenshot, scene settings, measurements and detector readings together.", 914, 195, 300, 21,
                ink);
@@ -810,28 +894,33 @@ void App::drawNotebook() {
             detectorColor, true);
     if (!notebook.entries.empty()) {
         notebookObservation = std::clamp(notebookObservation, 0, static_cast<int>(notebook.entries.size()) - 1);
-        if (ui.button({910, 424, 95, 28}, "Prev"))
-            notebookObservation = std::max(0, notebookObservation - 1);
+        if (ui.button({910, 424, 95, 28}, "Prev", false, notebookObservation > 0))
+            editObservation(std::max(0, notebookObservation - 1));
         ui.center(std::to_string(notebookObservation + 1), 1064, 429, 17, ink, true);
-        if (ui.button({1125, 424, 95, 28}, "Next"))
-            notebookObservation = std::min(static_cast<int>(notebook.entries.size()) - 1, notebookObservation + 1);
+        if (ui.button({1125, 424, 95, 28}, "Next", false, notebookObservation + 1 < static_cast<int>(notebook.entries.size())))
+            editObservation(std::min(static_cast<int>(notebook.entries.size()) - 1, notebookObservation + 1));
         const auto& entry = notebook.entries[notebookObservation];
         ui.beginClip({914, 469, 300, 70});
-        ui.wrapped(entry.title + "\n" + entry.time, 914, 469, 300, 19, ink);
+        ui.wrapped((entry.title.empty() ? "Untitled observation" : entry.title) + "\n" + entry.time, 914, 469, 300, 19, ink);
         EndScissorMode();
-        if (ui.button({910, 552, 310, 32}, "Update captured notes")) {
-            auto& e = notebook.entries[notebookObservation];
-            e.title = notebook.title;
-            e.hypothesis = notebook.hypothesis;
-            e.notes = notebook.notes;
-            e.conclusion = notebook.conclusion;
-            notebookMessage = "Notes updated; captured data preserved.";
-            if (library)
-                notebook.save(library->scenesDirectory().parent_path() / "experiments.labbook");
-        }
+        if (ui.button({910, 540, 310, 30}, "Show selected observation", notebookEditing >= 0))
+            editObservation(notebookObservation);
+        if (ui.button({910, 578, 96, 30}, "Delete"))
+            deleteObservation(notebookObservation);
+        if (ui.button({1017, 578, 96, 30}, "Clear"))
+            clearObservation(notebookObservation);
     }
-    ui.wrapped("Export includes screenshots, CSV data and scene files. Print the report to PDF from your browser.", 914,
-               606, 300, 19, muted);
+    if (ui.button({1124, 578, 96, 30}, "Undo", false,
+                  !notebookHistory.empty() && (!notebookHistory.back().removed || notebook.entries.size() < 40)))
+        undoNotebook();
+    if (ui.button({910, 616, 310, 30}, "New observation draft", notebookEditing < 0)) {
+        notebookEditing = notebookField = -1;
+        notebookSelectAll = false;
+        notebookMessage = "New observation draft: write your notes, then Capture observation.";
+    }
+    ui.text("Autosaved. Clear keeps captured data.", 914, 652, 14, muted);
+    ui.text("Undo restores a clear or delete.", 914, 673, 14, muted);
+
     DrawRectangleRounded({318, 701, 914, 44}, .15f, 6, panelCard);
     ui.wrapped(notebookMessage.empty()
                    ? "Draft saved on close  /  Tab: next field  /  Ctrl+A: select all  /  Ctrl+V: paste"
@@ -868,10 +957,10 @@ void App::captureObservation(RenderTexture2D texture) {
         return;
     }
     ExperimentEntry entry;
-    entry.title = notebook.title;
-    entry.hypothesis = notebook.hypothesis;
-    entry.notes = notebook.notes;
-    entry.conclusion = notebook.conclusion;
+    entry.title = *notebookFields()[0];
+    entry.hypothesis = *notebookFields()[1];
+    entry.notes = *notebookFields()[2];
+    entry.conclusion = *notebookFields()[3];
     auto now = std::time(nullptr);
     char time[80]{};
     std::strftime(time, sizeof(time), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
@@ -903,7 +992,7 @@ void App::captureObservation(RenderTexture2D texture) {
         return;
     }
     notebook.entries.push_back(std::move(entry));
-    notebookObservation = static_cast<int>(notebook.entries.size()) - 1;
+    editObservation(static_cast<int>(notebook.entries.size()) - 1);
     notebookMessage = "Observation captured with screenshot, settings and measurements.";
     if (library && !notebook.save(library->scenesDirectory().parent_path() / "experiments.labbook"))
         notebookMessage = "Captured in memory, but saving the notebook failed. Export the report now.";

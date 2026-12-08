@@ -1,4 +1,4 @@
-param([switch]$Test, [switch]$NoPublish)
+param([switch]$Test, [switch]$NoPublish, [switch]$BuildOnly)
 $ErrorActionPreference = 'Stop'
 $originalPath = $env:PATH
 Push-Location $PSScriptRoot
@@ -18,17 +18,21 @@ try {
     if ($Test) {
         & $compiler @flags 'tests/optics_tests.cpp' 'src/scene.cpp' 'src/optics.cpp' @libraries '-o' 'build/optics_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
-        & '.\build\optics_tests.exe'
-        if ($LASTEXITCODE -ne 0) { throw 'Optical tests failed.' }
+        if (-not $BuildOnly) {
+            & '.\build\optics_tests.exe'
+            if ($LASTEXITCODE -ne 0) { throw 'Optical tests failed.' }
+        }
         & $compiler @flags 'tests/scene_library_tests.cpp' 'src/scene_library.cpp' 'src/scene.cpp' @libraries '-o' 'build/scene_library_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'Scene library test build failed.' }
-        & '.\build\scene_library_tests.exe'
-        if ($LASTEXITCODE -ne 0) { throw 'Scene library tests failed.' }
-        $testRun = Start-Process -FilePath (Join-Path $PWD 'build\LightLab2D.exe') -ArgumentList '--smoke-test' -WorkingDirectory (Join-Path $PWD 'build') -WindowStyle Hidden -Wait -PassThru
-        Get-Content -LiteralPath 'build\ui-checks.txt'
-        if (Test-Path 'build/detector-window-checks.txt') { Get-Content -LiteralPath 'build/detector-window-checks.txt' }
-        if (Test-Path 'build/education-checks.txt') { Get-Content -LiteralPath 'build/education-checks.txt' }
-        if ($testRun.ExitCode -ne 0) { throw 'Interface test failed.' }
+        if (-not $BuildOnly) {
+            & '.\build\scene_library_tests.exe'
+            if ($LASTEXITCODE -ne 0) { throw 'Scene library tests failed.' }
+            $testRun = Start-Process -FilePath (Join-Path $PWD 'build\LightLab2D.exe') -ArgumentList '--smoke-test' -WorkingDirectory (Join-Path $PWD 'build') -WindowStyle Hidden -Wait -PassThru
+            Get-Content -LiteralPath 'build\ui-checks.txt'
+            if (Test-Path 'build/detector-window-checks.txt') { Get-Content -LiteralPath 'build/detector-window-checks.txt' }
+            if (Test-Path 'build/education-checks.txt') { Get-Content -LiteralPath 'build/education-checks.txt' }
+            if ($testRun.ExitCode -ne 0) { throw 'Interface test failed.' }
+        }
     }
     if (-not $NoPublish) {
         Copy-Item -LiteralPath 'build/LightLab2D.exe' -Destination 'LightLab2D.exe' -Force

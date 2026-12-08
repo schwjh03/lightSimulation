@@ -202,6 +202,65 @@ int runEducationChecks(App&, RenderTexture2D texture) {
         check(entry.measurements.find("90.00") != std::string::npos &&
                   entry.measurements.find("Selected interaction") != std::string::npos,
               "capture records measurements and the selected ray explanation");
+        a.library = std::make_unique<SceneLibrary>(root / "autosave-scenes");
+        a.notebook.notes = "Separate capture draft";
+        // Capture selected the new observation: typing must update it without an Edit/Save step.
+        a.focusNotebookAt({400, 400});
+        a.notebookKeyInput(KEY_A, true, false);
+        a.notebookInsertText("Updated observation notes");
+        check(a.notebook.entries[0].notes == "Updated observation notes" &&
+                  a.notebook.entries[0].screenshot == entry.screenshot &&
+                  a.notebook.entries[0].sceneFile == entry.sceneFile &&
+                  a.notebook.entries[0].spectrumCsv == entry.spectrumCsv &&
+                  a.notebook.entries[0].time == entry.time && a.notebook.notes == "Separate capture draft",
+              "typing immediately updates captured notes and preserves evidence and draft");
+        ExperimentNotebook autosaved;
+        auto autosavePath = a.library->scenesDirectory().parent_path() / "experiments.labbook";
+        check(autosaved.load(autosavePath) && autosaved.entries[0].notes == "Updated observation notes",
+              "observation text autosaves to disk without closing the notebook");
+        a.notebookKeyInput(KEY_BACKSPACE, false, false);
+        check(a.notebook.entries[0].notes == "Updated observation note" && autosaved.load(autosavePath) &&
+                  autosaved.entries[0].notes == "Updated observation note",
+              "backspace immediately updates and persists notes");
+        const auto sceneBeforeDelete = sceneData(a.scene);
+        a.deleteObservation(0);
+        check(a.notebook.entries.size() == 1 && a.notebook.entries[0].notes.empty() &&
+                  autosaved.load(autosavePath) && autosaved.entries.size() == 1 && autosaved.entries[0].notes.empty(),
+              "deleting the last observation clears its text in memory and on disk");
+        a.undoNotebook();
+        check(a.notebook.entries.size() == 1 && a.notebook.entries[0].notes == "Updated observation note" &&
+                  a.notebook.entries[0].screenshot == entry.screenshot &&
+                  sceneData(a.scene) == sceneBeforeDelete && autosaved.load(autosavePath) && autosaved.entries.size() == 1,
+              "notebook undo restores deleted text and evidence without changing the simulation");
+        a.clearObservation(0);
+        check(a.notebook.entries[0].title.empty() && a.notebook.entries[0].hypothesis.empty() &&
+                  a.notebook.entries[0].notes.empty() && a.notebook.entries[0].conclusion.empty() &&
+                  a.notebook.entries[0].screenshot == entry.screenshot &&
+                  a.notebook.entries[0].sceneFile == entry.sceneFile,
+              "clear empties all text but keeps the observation and captured evidence");
+        a.clearObservation(0); // Repeated clears must not consume undo history.
+        a.undoNotebook();
+        check(a.notebook.entries[0].notes == "Updated observation note",
+              "undo restores cleared text, including after a repeated empty clear");
+        a.notebook.entries.push_back(entry);
+        a.editObservation(1);
+        a.focusNotebookAt({400, 400});
+        a.notebookKeyInput(KEY_A, true, false);
+        a.notebookInsertText("Second observation");
+        check(a.notebook.entries[0].notes == "Updated observation note" &&
+                  a.notebook.entries[1].notes == "Second observation",
+              "switching observations routes typing to the selected observation");
+        a.deleteObservation(1);
+        a.deleteObservation(0);
+        a.undoNotebook();
+        a.undoNotebook();
+        check(a.notebook.entries.size() == 2 && a.notebook.entries[1].notes == "Second observation",
+              "successive notebook undos restore deleted observations in order");
+        a.deleteObservation(1);
+        a.editObservation(0);
+        a.focusNotebookAt({400, 400});
+        a.notebookKeyInput(KEY_A, true, false);
+        a.notebookInsertText(entry.notes);
         auto bookPath = root / "notebook.labbook";
         check(a.notebook.save(bookPath), "notebook saves atomically");
         ExperimentNotebook book;
@@ -284,15 +343,15 @@ int runEducationChecks(App&, RenderTexture2D texture) {
         check(a.scene.lasers[0].wavelength > 400 && a.scene.lasers[0].wavelength < 700,
               "floating wavelength controls edit the live scene");
         click(notebook, notebookCrop, 400, 190);
-        auto title = a.notebook.title;
+        auto title = a.notebook.entries[0].title;
         SendMessageW(notebook, WM_CHAR, '!', 0);
-        check(a.notebook.title == title + "!", "notebook accepts native keyboard text input");
+        check(a.notebook.entries[0].title == title + "!", "notebook accepts native keyboard text input");
         SendMessageW(notebook, WM_KEYDOWN, VK_BACK, 0);
-        check(a.notebook.title == title, "native notebook backspace edits the selected field");
+        check(a.notebook.entries[0].title == title, "native notebook backspace edits the selected field");
         SendMessageW(notebook, WM_KEYDOWN, VK_TAB, 0);
-        auto hypothesis = a.notebook.hypothesis;
+        auto hypothesis = a.notebook.entries[0].hypothesis;
         SendMessageW(notebook, WM_CHAR, '?', 0);
-        check(a.notebook.hypothesis == hypothesis + "?", "native Tab changes notebook fields");
+        check(a.notebook.entries[0].hypothesis == hypothesis + "?", "native Tab changes notebook fields");
         auto capturePanel = [&](HWND window, const char* path) {
             RECT client{};
             GetClientRect(window, &client);
@@ -347,7 +406,7 @@ int runEducationChecks(App&, RenderTexture2D texture) {
         a.notebookKeyInput(KEY_A, true, false);
         a.notebookInsertText("UTF-8: \xc3\xa9");
         a.notebookKeyInput(KEY_BACKSPACE, false, false);
-        check(a.notebook.notes == "UTF-8: ", "notebook deletes whole UTF-8 characters");
+        check(a.notebook.entries[0].notes == "UTF-8: ", "notebook deletes whole UTF-8 characters");
         click(notebook, notebookCrop, 1050, 300);
         check(a.captureNotebookRequested, "floating notebook can request a canvas observation");
         a.captureNotebookRequested = false;
@@ -355,10 +414,10 @@ int runEducationChecks(App&, RenderTexture2D texture) {
         check(a.notebookExportRequested && windows.dialogOwner(GetWindowHandle()) == notebook,
               "report export belongs to the floating notebook window");
         a.notebookExportRequested = false;
-        auto savedTitle = a.notebook.title;
+        auto savedTitle = a.notebook.entries[0].title;
         SendMessageW(notebook, WM_CLOSE, 0, 0);
         windows.update(a);
-        check(!windows.notebookHandle() && windows.studyHandle() == study && a.notebook.title == savedTitle,
+        check(!windows.notebookHandle() && windows.studyHandle() == study && a.notebook.entries[0].title == savedTitle,
               "closing notebook preserves its contents and the study window");
         a.notebookOpen = true;
         windows.update(a);

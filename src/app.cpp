@@ -28,6 +28,8 @@ App::App(bool testSession) : testing(testSession) {
         status = "Scene restored";
     }
     notebook.load(directory / "experiments.labbook");
+    if (!notebook.entries.empty())
+        editObservation(static_cast<int>(notebook.entries.size()) - 1);
     selected = scene.lasers.empty() ? -1 : -2;
     selectedLaser = scene.lasers.empty() ? -1 : 0;
 }

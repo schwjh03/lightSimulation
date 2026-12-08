@@ -1,6 +1,7 @@
 # On Windows, the MSYS2 version of GNU Make is named mingw32-make.
 .DEFAULT_GOAL := run
 
+PYTHON ?= python3
 ARGS ?=
 
 .PHONY: run build test clean full help
@@ -20,7 +21,7 @@ build:
 	@powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 test:
-	@powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Test -NoPublish
+	@python scripts/run_tests.py
 
 clean:
 	@if exist build rmdir /S /Q build
@@ -73,12 +74,16 @@ build/scene_library_tests: tests/scene_library_tests.cpp src/scene_library.cpp s
 run: build
 	./LightLab2D $(ARGS)
 
-test: test-core build/LightLab2D
-	cd build && ./LightLab2D --smoke-test
+test: build/optics_tests build/scene_library_tests build/LightLab2D
+	$(PYTHON) scripts/run_tests.py --no-build
+
+.PHONY: test-gui
+test-gui: build/LightLab2D
+	$(PYTHON) scripts/run_tests.py --no-build --suite gui
 
 .PHONY: test-core
 test-core: build/optics_tests build/scene_library_tests
-	cd build && ./optics_tests && ./scene_library_tests
+	$(PYTHON) scripts/run_tests.py --no-build --suite core
 
 clean:
 	$(RM) -r build LightLab2D
@@ -88,7 +93,7 @@ endif
 help:
 	@echo make             Build and launch Light Lab 2D
 	@echo make build       Build without launching
-	@echo make test        Build and run all checks
+	@echo make test        Build and run all checks with reports
 	@echo make clean       Remove build outputs
 	@echo make full        Clean, rebuild and launch
 	@echo make ARGS=--prism Build and launch the prism demo
